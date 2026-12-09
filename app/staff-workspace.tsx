@@ -2,9 +2,12 @@ import { sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { mfaClaim, staffAuth } from "./auth0";
 import { withStaffFirm } from "./staff-db";
-import { canWaiveDocuments, changeItemStatus, issueRequest, labels, nextStatuses, type ItemStatus } from "./checklist";
+import { canWaiveDocuments, changeItemStatus, issueRequest, labels, nextStatuses, routineReminderEligible, type ItemStatus } from "./checklist";
 import { demoAccounts } from "./local-db";
 import { Appearance } from "./appearance";
+import { saveClient, setClientLifecycle, setReminderPause } from "./client-operations";
+import { createDraftRequest, publishTemplate } from "./request-templates";
+import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getLocalDb } from "./local-db";
 
@@ -27,16 +30,42 @@ async function createRecord(firm: string, form: FormData) {
   const value = (key: string) => String(form.get(key) ?? "").trim();
   const kind = value("kind");
   const saved = await withStaffFirm(subject, firm, async tx => {
-    if (kind === "client" && value("name").length >= 1 && value("name").length <= 120) {
-      await tx.execute(sql`insert into clients (firm_id, display_name, relationship) values (${firm}, ${value("name")}, 'current')`);
+    if (kind === "client" || kind === "edit-client") {
+      if (kind === "edit-client" && !uuid.test(value("client"))) return false;
+      if (kind === "client" && value("confirmDuplicate") !== "on") {
+        const duplicate = await tx.execute(sql`select 1 from clients where firm_id=${firm}
+          and (lower(btrim(display_name))=lower(${value("name")}) or (${value("email")}<>'' and lower(contact_email)=lower(${value("email")}))) limit 1`);
+        if (duplicate.rows.length) return "duplicate";
+      }
+      return saveClient(tx, firm, { id: kind === "edit-client" ? value("client") : undefined,
+        name: value("name"), relationship: value("relationship") || "current", email: value("email"), allowed: value("contactAllowed") === "on" });
+    } else if (kind === "client-lifecycle" && uuid.test(value("client"))) {
+      const active = value("active") === "true";
+      const changed = await setClientLifecycle(tx, firm, value("client"), active);
+      if (changed) await tx.execute(sql`insert into client_operation_events(firm_id,client_id,actor_id,action)
+        values (${firm},${value("client")},${subject},${active ? "Client reopened" : "Client archived"})`);
+      return changed;
+    } else if ((kind === "pause-client" || kind === "pause-request") && uuid.test(value("record"))) {
+      const scope = kind === "pause-client" ? "client" : "request";
+      const paused = value("paused") === "true";
+      const changed = await setReminderPause(tx, firm, scope, value("record"), paused);
+      if (changed && scope === "client") await tx.execute(sql`insert into client_operation_events(firm_id,client_id,actor_id,action)
+        values (${firm},${value("record")},${subject},${paused ? "Client reminders paused" : "Client reminders resumed"})`);
+      if (changed && scope === "request") await tx.execute(sql`insert into client_operation_events(firm_id,client_id,actor_id,action)
+        select r.firm_id,e.client_id,${subject},${paused ? "Request reminders paused" : "Request reminders resumed"}
+        from requests r join engagements e on (r.firm_id,r.engagement_id)=(e.firm_id,e.id) where r.firm_id=${firm} and r.id=${value("record")}`);
+      return changed;
     } else if (kind === "engagement" && uuid.test(value("client")) && /^\d{4}$/.test(value("year"))
       && Number(value("year")) >= 1900 && ["tax", "accounting"].includes(value("service"))) {
       await tx.execute(sql`insert into engagements (firm_id, client_id, tax_year, service_type)
         select ${firm}, id, ${Number(value("year"))}, ${value("service")} from clients where firm_id=${firm} and id=${value("client")} and status='active'
         on conflict (firm_id,client_id,tax_year,service_type) do nothing`);
     } else if (kind === "request" && uuid.test(value("engagement"))) {
-      await tx.execute(sql`insert into requests (firm_id, engagement_id)
-        select ${firm}, id from engagements where firm_id=${firm} and id=${value("engagement")} and status in ('draft','open')`);
+      const [id, version, extra] = value("template").split(":");
+      if (value("template") && (!uuid.test(id) || !/^[1-9]\d{0,8}$/.test(version ?? "") || extra !== undefined)) return false;
+      return createDraftRequest(tx, firm, value("engagement"), id ? { id, version: Number(version) } : undefined);
+    } else if (kind === "template" && (!value("templateId") || uuid.test(value("templateId")))) {
+      return publishTemplate(tx, firm, value("name"), value("checklist"), value("templateId") || undefined);
     } else if (kind === "item" && uuid.test(value("request")) && value("label").length >= 1 && value("label").length <= 120) {
       const draft = await tx.execute(sql`select id from requests where firm_id=${firm} and id=${value("request")} and status='draft' for update`);
       if (!draft.rows.length) return false;
@@ -49,11 +78,14 @@ async function createRecord(firm: string, form: FormData) {
     }
     return ["client", "engagement", "request"].includes(kind);
   });
+  if (saved === "duplicate") redirect(`/?firm=${encodeURIComponent(firm)}&view=clients&duplicate=1`);
   if (!saved) throw new Error("The record changed, is unavailable, or the update is invalid.");
   revalidatePath("/");
 }
 
-export async function StaffWorkspace({ view, callbackFailed, selectedFirm }: { view?: string; callbackFailed?: boolean; selectedFirm?: string }) {
+export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query, clientId, duplicate }: {
+  view?: string; callbackFailed?: boolean; selectedFirm?: string; query?: string; clientId?: string; duplicate?: boolean;
+}) {
   const session = await staffAuth()?.getSession();
   const subject = await staffSubject(selectedFirm);
   if (!subject) return <div className="workspace demo-login"><main>
@@ -69,27 +101,59 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm }: { v
   const firm = selectedFirm ?? available[0]?.id;
   const save = createRecord.bind(null, firm ?? "");
   const data = firm && await withStaffFirm(subject, firm, async tx => ({
-    clients: (await tx.execute<{ id: string; display_name: string; status: string }>(sql`select id, display_name, status from clients where firm_id=${firm} order by display_name,id`)).rows,
-    engagements: (await tx.execute<{ id: string; display_name: string; tax_year: number; service_type: string; status: string }>(
-      sql`select e.id,c.display_name,e.tax_year,e.service_type,e.status from engagements e join clients c on (c.firm_id,c.id)=(e.firm_id,e.client_id) where e.firm_id=${firm} order by e.tax_year desc,e.id`)).rows,
-    requests: (await tx.execute<{ id: string; display_name: string; tax_year: number; status: string; version: number }>(
-      sql`select r.id,c.display_name,e.tax_year,r.status,r.version from requests r join engagements e on (e.firm_id,e.id)=(r.firm_id,r.engagement_id) join clients c on (c.firm_id,c.id)=(e.firm_id,e.client_id) where r.firm_id=${firm} order by r.created_at desc,r.id`)).rows,
-    canWaive: view === "requests" && await canWaiveDocuments(tx, firm, subject),
-    items: view === "requests" ? (await tx.execute<{ id: string; request_id: string; label: string; status: ItemStatus; version: number }>(
+    clients: (await tx.execute<{ id: string; display_name: string; status: string; relationship: string; contact_email: string | null; contact_allowed: boolean; reminders_paused: boolean }>(
+      sql`select id, display_name, status, relationship, contact_email, contact_allowed, reminders_paused from clients where firm_id=${firm} order by display_name,id`)).rows,
+    engagements: (await tx.execute<{ id: string; client_id: string; display_name: string; tax_year: number; service_type: string; status: string }>(
+      sql`select e.id,e.client_id,c.display_name,e.tax_year,e.service_type,e.status from engagements e join clients c on (c.firm_id,c.id)=(e.firm_id,e.client_id) where e.firm_id=${firm} order by e.tax_year desc,e.id`)).rows,
+    requests: (await tx.execute<{ id: string; display_name: string; tax_year: number; status: string; version: number; client_id: string; reminders_paused: boolean; client_paused: boolean; client_status: string }>(
+      sql`select r.id,e.client_id,r.reminders_paused,c.reminders_paused as client_paused,c.status as client_status,c.display_name,e.tax_year,r.status,r.version from requests r join engagements e on (e.firm_id,e.id)=(r.firm_id,r.engagement_id) join clients c on (c.firm_id,c.id)=(e.firm_id,e.client_id) where r.firm_id=${firm} order by r.created_at desc,r.id`)).rows,
+    templates: view === "requests" ? (await tx.execute<{ id:string; name:string; version:number; labels:string[] }>(
+      sql`select distinct on (t.id) t.id,t.name,v.version,v.labels from request_templates t join request_template_versions v
+        on (t.firm_id,t.id)=(v.firm_id,v.template_id) where t.firm_id=${firm} order by t.id,v.version desc`)).rows : [],
+    clientHistory: typeof clientId === "string" && uuid.test(clientId) ? (await tx.execute<{id:string; actor_id:string; action:string; occurred_at:string}>(sql`
+      select id,actor_id,action,occurred_at from client_operation_events where firm_id=${firm} and client_id=${clientId}
+      order by occurred_at desc,id limit 100`)).rows : [],
+    history: typeof clientId === "string" && uuid.test(clientId) ? (await tx.execute<{ id:string; label:string; actor_id:string; from_status:ItemStatus; to_status:ItemStatus; source:string; reason:string|null; occurred_at:string }>(sql`
+      select h.id,i.label,h.actor_id,h.from_status,h.to_status,h.source,h.reason,h.occurred_at
+      from request_item_events h join request_items i on (h.firm_id,h.item_id)=(i.firm_id,i.id)
+      join requests r on (i.firm_id,i.request_id)=(r.firm_id,r.id)
+      join engagements e on (r.firm_id,r.engagement_id)=(e.firm_id,e.id)
+      where h.firm_id=${firm} and e.client_id=${clientId} order by h.occurred_at desc,h.id limit 100`)).rows : [],
+    canWaive: (view === "requests" || view === "review") && await canWaiveDocuments(tx, firm, subject),
+    canCorrect: view === "requests" && Boolean((await tx.execute(sql`select 1 from memberships where firm_id=${firm}
+      and user_id=${subject} and active and role in ('owner','admin')`)).rows.length),
+    items: ["requests","overview","review"].includes(view ?? "") || clientId ? (await tx.execute<{ id: string; request_id: string; label: string; status: ItemStatus; version: number }>(
       sql`select id,request_id,label,status,version from request_items where firm_id=${firm} order by label,id`)).rows : [],
   }));
   if (!data) return <main><h1>Workspace access unavailable</h1><p>Your test account needs an active firm membership.</p><a href="/auth/logout">Sign out</a></main>;
-  const current = view === "engagements" || view === "requests" ? view : "clients";
+  const current = ["engagements","requests","overview","review"].includes(view ?? "") ? view : "clients";
+  const client = typeof clientId === "string" ? data.clients.find(row => row.id === clientId) : undefined;
+  const search = typeof query === "string" ? query.trim().slice(0, 120) : "";
+  const directory = data.clients.filter(row => !search || [row.display_name, row.contact_email].some(value => value?.toLowerCase().includes(search.toLowerCase())));
   return <div className="workspace staff-workspace"><a className="skip-link" href="#workspace-content">Skip to content</a><header><strong>EevoraDocs</strong><small>Test workspace · Email off</small><Appearance /><a href="/auth/logout">Sign out</a></header>
     <aside><form method="get"><input type="hidden" name="view" value={current} />
       <label>Firm<select name="firm" defaultValue={firm}>{available.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
       <button>Switch firm</button>
     </form><nav aria-label="Staff workspace">
-      {([["clients", "Clients"], ["engagements", "Engagements"], ["requests", "Document requests"]] as const).map(([key, label]) =>
+      {([["overview","Overview"],["clients", "Clients"], ["engagements", "Engagements"], ["requests", "Document requests"],["review","Verification queue"]] as const).map(([key, label]) =>
         <a key={key} href={`/?firm=${encodeURIComponent(firm!)}&view=${key}`} aria-current={current === key ? "page" : undefined}>{label}</a>)}
     </nav></aside>
     <main id="workspace-content" tabIndex={-1}>
-      {view === "engagements" ? <>
+      {view === "overview" ? <>
+        <h1>Overview</h1>
+        <ul>
+          <li>Active clients · {data.clients.filter(c => c.status === "active").length}</li>
+          <li>Needs client action · {data.items.filter(i => i.status === "requested" || i.status === "needs_replacement").length}</li>
+          <li>Awaiting staff review · {data.items.filter(i => i.status === "received").length}</li>
+        </ul>
+      </> : view === "review" ? <>
+        <h1>Verification queue</h1>
+        {!data.items.some(i => i.status === "received") && <p>No documents awaiting review.</p>}
+        <ul>{data.items.filter(i => i.status === "received").map(i => {
+          const request = data.requests.find(r => r.id === i.request_id);
+          return <li key={i.id}><a href={`/?firm=${encodeURIComponent(firm!)}&view=requests#request-${i.request_id}`}>{i.label} · {request?.display_name} · {request?.tax_year}</a></li>;
+        })}</ul>
+      </> : view === "engagements" ? <>
         <h1>Engagements</h1>
         <form action={save}>
           <input type="hidden" name="kind" value="engagement" />
@@ -104,10 +168,23 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm }: { v
         <form action={save}>
           <input type="hidden" name="kind" value="request" />
           <label>Engagement<select name="engagement" required>{data.engagements.filter(e => ["draft","open"].includes(e.status)).map(e => <option key={e.id} value={e.id}>{e.display_name} · {e.tax_year} · {e.service_type}</option>)}</select></label>
+          <label>Checklist template<select name="template"><option value="">Blank checklist</option>{data.templates.map(t => <option key={t.id} value={`${t.id}:${t.version}`}>{t.name} · v{t.version}</option>)}</select></label>
           <button disabled={!data.engagements.some(e => ["draft","open"].includes(e.status))}>Create draft request</button>
         </form>
-        {data.requests.map(r => <section key={r.id}>
+        <details><summary>Checklist templates</summary>
+          <form action={save}><input type="hidden" name="kind" value="template" />
+            <label>Existing template<select name="templateId"><option value="">New template</option>{data.templates.map(t => <option key={t.id} value={t.id}>{t.name} · v{t.version}</option>)}</select></label>
+            <label>Template name<input name="name" required maxLength={120} /></label>
+            <label>Checklist items, one per line<textarea name="checklist" required maxLength={3025} /></label>
+            <button>Save template version</button>
+          </form>
+        </details>
+        {data.requests.map(r => <section key={r.id} id={`request-${r.id}`}>
           <h2>{r.display_name} · {r.tax_year}</h2><p>{r.status} · Email off</p>
+          <p>{r.client_paused ? "Client reminders paused" : r.reminders_paused ? "Request reminders paused" : "Reminders unpaused"}</p>
+          <form action={save}><input type="hidden" name="kind" value="pause-request" /><input type="hidden" name="record" value={r.id} />
+            <input type="hidden" name="paused" value={String(!r.reminders_paused)} /><button>{r.reminders_paused ? "Resume request reminders" : "Pause request reminders"}</button>
+          </form>
           {r.status === "draft" && <form action={save}>
             <input type="hidden" name="kind" value="item" /><input type="hidden" name="request" value={r.id} />
             <label>Document needed<input name="label" required maxLength={120} /></label><button>Add checklist item</button>
@@ -119,20 +196,59 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm }: { v
           </form>}
           <ul>{data.items.filter(item => item.request_id === r.id).map(item => <li key={item.id}>
             <strong>{item.label}</strong> · {labels[item.status]}
-            {["draft", "issued"].includes(r.status) && nextStatuses[item.status].filter(status => status !== "waived" || data.canWaive).map(status => <form key={status} action={save}>
+            {item.status === "requested" && !routineReminderEligible(item, r) && <small> · Routine reminder suppressed</small>}
+            {["draft", "issued"].includes(r.status) && (!["accepted","waived"].includes(item.status) || data.canCorrect) &&
+              nextStatuses[item.status].filter(status => status !== "waived" || data.canWaive).map(status => <form key={status} action={save}>
               <input type="hidden" name="kind" value="status" /><input type="hidden" name="item" value={item.id} />
               <input type="hidden" name="version" value={item.version} /><input type="hidden" name="status" value={status} />
-              {status !== "accepted" && <label>{status === "received" ? "Receipt method" : status === "waived" ? "Waiver reason" : "Replacement reason"}<input name="reason" required maxLength={240} /></label>}
-              <button>{status === "accepted" ? "Accept document" : status === "received" ? "Record receipt" : status === "waived" ? "Waive document" : "Request replacement"}</button>
+              {status !== "accepted" && <label>{status === "received" ? "Receipt method" : status === "waived" ? "Waiver reason" : "Reason"}<input name="reason" required maxLength={240} /></label>}
+              <button>{status === "accepted" ? "Accept document" : status === "received" ? "Record receipt" : status === "waived" ? "Waive document" : status === "missing" ? "Reopen requirement" : "Require replacement"}</button>
             </form>)}
           </li>)}</ul>
+
         </section>)}
       </> : <>
         <h1>Clients</h1>
-        <form action={save}><input type="hidden" name="kind" value="client" />
-          <label>Display name<input name="name" required maxLength={120} /></label><button>Add client</button>
-        </form>
-        <ul>{data.clients.map(c => <li key={c.id}>{c.display_name} · {c.status}</li>)}</ul>
+        {clientId ? client ? <section>
+          <h2>{client.display_name}</h2><p>{client.status} · {client.reminders_paused ? "Reminders paused" : "Reminders available"} · Email off</p>
+          <form action={save}><input type="hidden" name="kind" value="edit-client" /><input type="hidden" name="client" value={client.id} />
+            <label>Display name<input name="name" required maxLength={120} defaultValue={client.display_name} /></label>
+            <label>Relationship<select name="relationship" defaultValue={client.relationship}><option value="current">Current</option><option value="previous">Previous</option><option value="prospective">Prospective</option></select></label>
+            <label>Contact email<input name="email" type="email" maxLength={254} defaultValue={client.contact_email ?? ""} /></label>
+            <label><input type="checkbox" name="contactAllowed" defaultChecked={client.contact_allowed} /> Allow contact</label><button>Save client</button>
+          </form>
+          <form action={save}><input type="hidden" name="kind" value="client-lifecycle" /><input type="hidden" name="client" value={client.id} />
+            <input type="hidden" name="active" value={String(client.status === "archived")} /><button>{client.status === "archived" ? "Reopen client" : "Archive client"}</button>
+          </form>
+          <form action={save}><input type="hidden" name="kind" value="pause-client" /><input type="hidden" name="record" value={client.id} />
+            <input type="hidden" name="paused" value={String(!client.reminders_paused)} /><button>{client.reminders_paused ? "Resume client reminders" : "Pause client reminders"}</button>
+          </form>
+          <h3>Tax-year engagements</h3><ul>{data.engagements.filter(e => e.client_id === client.id).map(e => <li key={e.id}>{e.tax_year} · {e.service_type} · {e.status}</li>)}</ul>
+          <h3>Document requests</h3><ul>{data.requests.filter(r => r.client_id === client.id).map(r => <li key={r.id}>
+            <a href={`/?firm=${encodeURIComponent(firm!)}&view=requests#request-${r.id}`}>{r.tax_year} · {r.status}</a>
+          </li>)}</ul>
+          <h3>Document activity</h3><ul>{data.history.map(event => <li key={event.id}>
+            {event.label} · {labels[event.from_status]} → {labels[event.to_status]} · {event.source}
+            {" · "}<time dateTime={new Date(event.occurred_at).toISOString()}>{new Date(event.occurred_at).toISOString().slice(0,16).replace("T"," ")} UTC</time>
+            {" · "}{event.actor_id}{event.reason ? ` · ${event.reason}` : ""}
+          </li>)}</ul>
+          <h3>Client activity</h3><ul>{data.clientHistory.map(event => <li key={event.id}>
+            {event.action} · {event.actor_id} · <time dateTime={new Date(event.occurred_at).toISOString()}>{new Date(event.occurred_at).toISOString().slice(0,16).replace("T"," ")} UTC</time>
+          </li>)}</ul>
+        </section> : <p>Client unavailable.</p> : <>
+          <form method="get"><input type="hidden" name="firm" value={firm} /><input type="hidden" name="view" value="clients" />
+            <label>Search clients<input name="q" type="search" maxLength={120} defaultValue={search} /></label><button>Search</button>
+          </form>
+          {duplicate && <p role="alert">A matching name or contact exists in this firm. Review the directory before adding another record.</p>}
+          <form action={save}><input type="hidden" name="kind" value="client" />
+            <label>Display name<input name="name" required maxLength={120} /></label>
+            <label>Relationship<select name="relationship"><option value="current">Current</option><option value="previous">Previous</option><option value="prospective">Prospective</option></select></label>
+            <label>Contact email<input name="email" type="email" maxLength={254} /></label>
+            {duplicate && <label><input type="checkbox" name="confirmDuplicate" /> Add anyway</label>}<button>Add client</button>
+          </form>
+          {!directory.length && <p>No matching clients.</p>}
+          <ul>{directory.map(c => <li key={c.id}><a href={`/?firm=${encodeURIComponent(firm!)}&view=clients&client=${c.id}`}>{c.display_name}</a> · {c.status}</li>)}</ul>
+        </>}
       </>}
     </main>
   </div>;

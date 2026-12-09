@@ -7,13 +7,17 @@ export const labels = {
   accepted: "Accepted", needs_replacement: "Needs replacement", waived: "Waived",
 } as const;
 export type ItemStatus = keyof typeof labels;
+export function routineReminderEligible(item: { status: ItemStatus }, request: { status: string; reminders_paused: boolean; client_paused: boolean; client_status: string }) {
+  return item.status === "requested" && request.status === "issued" &&
+    request.client_status === "active" && !request.reminders_paused && !request.client_paused;
+}
 export const nextStatuses: Record<ItemStatus, readonly ItemStatus[]> = {
   missing: ["received", "waived"],
   requested: ["received", "waived"],
   received: ["accepted", "needs_replacement", "waived"],
-  accepted: [],
+  accepted: ["needs_replacement", "waived"],
   needs_replacement: ["received", "waived"],
-  waived: [],
+  waived: ["missing"],
 };
 
 type Transaction = Parameters<Parameters<typeof withStaffFirm>[2]>[0];
@@ -29,8 +33,8 @@ export async function issueRequest(tx: Transaction, firm: string, actor: string,
       UPDATE request_items SET status='requested', version=version+1
       WHERE firm_id=${firm} AND request_id=${request} AND status='missing' RETURNING id
     ), events AS (
-      INSERT INTO request_item_events (firm_id,item_id,actor_id,from_status,to_status)
-      SELECT ${firm},id,${actor},'missing','requested' FROM changed RETURNING firm_id,id
+      INSERT INTO request_item_events (firm_id,item_id,actor_id,from_status,to_status,source)
+      SELECT ${firm},id,${actor},'missing','requested','issue' FROM changed RETURNING firm_id,id
     )
     INSERT INTO checklist_recalculation_outbox (firm_id,event_id) SELECT firm_id,id FROM events
   `);
@@ -57,7 +61,12 @@ export async function changeItemStatus(tx: Transaction, firm: string, actor: str
     FOR UPDATE OF i
   `)).rows;
   if (!current || !nextStatuses[current.status].includes(target as ItemStatus)) return false;
-  if (reason.length > 240 || (["received", "needs_replacement", "waived"].includes(target) && !reason.trim())) return false;
+  if (reason.length > 240 || (target !== "accepted" && !reason.trim())) return false;
+  if (current.status === "accepted" || current.status === "waived") {
+    const privileged = await tx.execute(sql`SELECT 1 FROM memberships WHERE firm_id=${firm}
+      AND user_id=${actor} AND active AND role IN ('owner','admin')`);
+    if (!privileged.rows.length) return false;
+  }
   if (target === "waived" && !await canWaiveDocuments(tx, firm, actor)) return false;
   await tx.execute(sql`UPDATE request_items SET status=${target}, version=version+1 WHERE firm_id=${firm} AND id=${item}`);
   await tx.execute(sql`
