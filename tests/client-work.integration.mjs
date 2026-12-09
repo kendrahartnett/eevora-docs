@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import pg from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { changeItemStatus, issueRequest } from "../app/checklist.ts";
+
+test("client work RLS isolates reads and writes on a reused physical connection", async () => {
+  const pool = new pg.Pool({ host: "127.0.0.1", port: 55432, database: "eevora_synthetic", user: "eevora_local", max: 1 });
+  const db = await pool.connect();
+  const firms = [["demo-northline", "northline-staff"], ["demo-cedar", "cedar-staff"]];
+  const tables = ["clients", "engagements", "requests"];
+  const inserts = [
+    "INSERT INTO clients (firm_id, display_name, relationship) VALUES ($1, 'Synthetic client', 'current') RETURNING id",
+    "INSERT INTO engagements (firm_id, client_id, tax_year, service_type) VALUES ($1, $2, 2026, 'tax') RETURNING id",
+    "INSERT INTO requests (firm_id, engagement_id) VALUES ($1, $2) RETURNING id",
+  ];
+  const scope = ([firm, user]) => db.query("SELECT set_config('eevora.firm_id',$1,true), set_config('eevora.user_id',$2,true)", [firm, user]);
+  try {
+    await db.query("BEGIN");
+    await db.query("UPDATE memberships SET can_waive_documents=(user_id='northline-staff') WHERE user_id IN ('northline-staff','cedar-staff')");
+    await db.query("SET LOCAL ROLE eevora_demo");
+    const ids = [];
+    for (const identity of firms) {
+      await scope(identity);
+      const records = [];
+      for (const insert of inserts) {
+        records.push((await db.query(insert, [identity[0], ...records.slice(-1)])).rows[0].id);
+      }
+      ids.push(records);
+    }
+    await scope(firms[0]);
+    for (const [index, table] of tables.entries()) {
+      assert.equal((await db.query(`SELECT id FROM ${table} WHERE id=$1`, [ids[0][index]])).rowCount, 1);
+      assert.equal((await db.query(`SELECT id FROM ${table} WHERE id=$1`, [ids[1][index]])).rowCount, 0);
+      assert.equal((await db.query(`UPDATE ${table} SET updated_at=now() WHERE id=$1`, [ids[1][index]])).rowCount, 0);
+      await db.query("SAVEPOINT blocked");
+      await assert.rejects(db.query(`UPDATE ${table} SET firm_id=$1 WHERE id=$2`, [firms[1][0], ids[0][index]]), { code: "42501" });
+      await db.query("ROLLBACK TO SAVEPOINT blocked");
+      await assert.rejects(db.query(inserts[index], [firms[1][0], ...ids[1].slice(Math.max(0,index-1),index)]), { code: "42501" });
+      await db.query("ROLLBACK TO SAVEPOINT blocked");
+      if (index > 0) {
+        await assert.rejects(db.query(inserts[index], [firms[0][0], ids[1][index-1]]), { code: "23503" });
+        await db.query("ROLLBACK TO SAVEPOINT blocked");
+      }
+      await db.query("RELEASE SAVEPOINT blocked");
+    }
+    await scope(firms[1]);
+    const otherItem = (await db.query("INSERT INTO request_items (firm_id,request_id,label) VALUES ($1,$2,'Synthetic W-2') RETURNING id", [firms[1][0], ids[1][2]])).rows[0].id;
+    await scope(firms[0]);
+    const ownItem = (await db.query("INSERT INTO request_items (firm_id,request_id,label) VALUES ($1,$2,'Synthetic W-2') RETURNING id", [firms[0][0], ids[0][2]])).rows[0].id;
+    const tx = drizzle(db);
+    assert.equal(await changeItemStatus(tx, ...firms[0], ownItem, 1, "accepted", ""), false);
+    assert.equal(await changeItemStatus(tx, ...firms[0], ownItem, 1, "received", "In person"), true);
+    assert.equal(await changeItemStatus(tx, ...firms[0], ownItem, 1, "accepted", ""), false);
+    assert.equal(await changeItemStatus(tx, ...firms[0], ownItem, 2, "accepted", ""), true);
+    assert.equal(await changeItemStatus(tx, ...firms[0], otherItem, 1, "received", "In person"), false);
+    assert.equal((await db.query("SELECT * FROM request_items WHERE id=$1", [otherItem])).rowCount, 0);
+    assert.equal((await db.query("UPDATE request_items SET status='received' WHERE id=$1", [otherItem])).rowCount, 0);
+    assert.equal((await db.query("SELECT * FROM request_item_events WHERE item_id=$1", [ownItem])).rowCount, 2);
+    await scope(firms[1]);
+    assert.equal((await db.query("SELECT * FROM request_item_events WHERE item_id=$1", [ownItem])).rowCount, 0);
+    assert.equal(await changeItemStatus(tx, ...firms[1], otherItem, 1, "waived", "Not applicable"), false);
+    assert.equal(await issueRequest(tx, ...firms[1], ids[0][2], 1), false);
+    await db.query("SAVEPOINT blocked");
+    await assert.rejects(db.query("INSERT INTO request_items (firm_id,request_id,label) VALUES ($1,$2,'Synthetic')", [firms[0][0],ids[0][2]]), { code: "42501" });
+    await db.query("ROLLBACK TO SAVEPOINT blocked");
+    await assert.rejects(db.query("INSERT INTO request_items (firm_id,request_id,label) VALUES ($1,$2,'Synthetic')", [firms[1][0],ids[0][2]]), { code: "23503" });
+    await db.query("ROLLBACK TO SAVEPOINT blocked");
+    await db.query("RELEASE SAVEPOINT blocked");
+    await scope(firms[0]);
+    const insertItem = async label => (await db.query("INSERT INTO request_items (firm_id,request_id,label) VALUES ($1,$2,$3) RETURNING id", [firms[0][0],ids[0][2],label])).rows[0].id;
+    const waived = await insertItem("Synthetic waiver");
+    const pending = await insertItem("Synthetic missing item");
+    assert.equal(await changeItemStatus(tx, ...firms[0], waived, 1, "waived", " "), false);
+    assert.equal(await changeItemStatus(tx, ...firms[0], waived, 1, "waived", "Not applicable"), true);
+    assert.equal(await issueRequest(tx, ...firms[0], ids[0][2], 1), true);
+    assert.equal(await issueRequest(tx, ...firms[0], ids[0][2], 1), false);
+    assert.deepEqual((await db.query("SELECT status FROM request_items WHERE id=$1", [waived])).rows, [{ status: "waived" }]);
+    assert.deepEqual((await db.query("SELECT status,version FROM request_items WHERE id=$1", [pending])).rows, [{ status: "requested", version: 2 }]);
+    assert.equal((await db.query("SELECT status FROM requests WHERE id=$1", [ids[0][2]])).rows[0].status, "issued");
+    assert.equal((await db.query("SELECT * FROM checklist_recalculation_outbox")).rowCount, 4);
+    await scope(firms[1]);
+    assert.equal((await db.query("SELECT * FROM checklist_recalculation_outbox")).rowCount, 0);
+    await db.query("ROLLBACK");
+    await db.query("SET ROLE eevora_demo");
+    tables.push("request_items", "request_item_events");
+    await scope([firms[1][0], firms[0][1]]);
+    for (const table of tables) assert.equal((await db.query(`SELECT id FROM ${table}`)).rowCount, 0);
+    assert.equal((await db.query("SELECT * FROM checklist_recalculation_outbox")).rowCount, 0);
+    await db.query("RESET ROLE");
+    for (const table of tables) assert.equal((await db.query(`SELECT id FROM ${table}`)).rowCount, 0);
+  } finally {
+    await db.query("ROLLBACK");
+    db.release();
+    await pool.end();
+  }
+});

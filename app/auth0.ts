@@ -1,0 +1,27 @@
+import { Auth0Client } from "@auth0/nextjs-auth0/server";
+import { NextResponse } from "next/server";
+
+export const mfaClaim = "https://eevoradocs.com/claims/mfa";
+let client: Auth0Client | undefined;
+
+export function staffAuth() {
+  if (process.env.EEVORA_AUTH_MODE !== "auth0") return null;
+  for (const key of ["AUTH0_DOMAIN", "AUTH0_CLIENT_ID", "AUTH0_CLIENT_SECRET", "AUTH0_SECRET", "APP_BASE_URL"]) {
+    if (!process.env[key]) throw new Error(`Missing Auth0 configuration: ${key}`);
+  }
+  return client ??= new Auth0Client({
+    enableAccessTokenEndpoint: false,
+    onCallback: async (error, _context, session) => {
+      const destination = new URL("/", process.env.APP_BASE_URL!);
+      if (error || !session) {
+        console.warn("Auth0 callback did not complete", error?.code ?? "missing_session");
+        destination.searchParams.set("signIn", "callback_failed");
+      }
+      return NextResponse.redirect(destination);
+    },
+    beforeSessionSaved: async session => ({
+      ...session,
+      user: { ...session.user, [mfaClaim]: session.user[mfaClaim] === true },
+    }),
+  });
+}

@@ -1,0 +1,55 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { demoAccounts, getLocalDb } from "./local-db";
+import { getDemoOverview } from "./overview-model";
+import Overview from "./overview";
+import { StaffWorkspace } from "./staff-workspace";
+
+const cookieName = "eevora-local-demo";
+export const dynamic = "force-dynamic";
+
+async function signIn(form: FormData) {
+  "use server";
+  if (process.env.EEVORA_AUTH_MODE === "auth0") throw new Error("Demo sign-in is disabled.");
+  const account = demoAccounts.find(candidate => candidate.id === form.get("account"));
+  if (!account) redirect("/");
+  const token = await (await getLocalDb()).signIn(account.id);
+  if (!token) redirect("/");
+  (await cookies()).set(cookieName, token, { httpOnly: true, sameSite: "strict", path: "/", maxAge: 3600 });
+  redirect("/?firm=" + account.firmId);
+}
+
+async function signOut() {
+  "use server";
+  if (process.env.EEVORA_AUTH_MODE === "auth0") throw new Error("Demo sign-out is disabled.");
+  const jar = await cookies();
+  const token = jar.get(cookieName)?.value;
+  if (token) await (await getLocalDb()).signOut(token);
+  jar.delete(cookieName);
+  redirect("/");
+}
+
+export default async function Page({ searchParams }: { searchParams: Promise<{ firm?: string | string[]; view?: string; signIn?: string }> }) {
+  if (process.env.EEVORA_AUTH_MODE === "auth0") {
+    const { view, signIn } = await searchParams;
+    return <StaffWorkspace view={view} callbackFailed={signIn === "callback_failed"} />;
+  }
+  if (process.env.NODE_ENV !== "development") {
+    return <div className="workspace demo-login"><main><h1>EevoraDocs</h1><p>Synthetic sign-in runs in local development.</p></main></div>;
+  }
+  const token = (await cookies()).get(cookieName)?.value;
+  const { firm } = await searchParams;
+  const selected = token && typeof firm === "string" ? await (await getLocalDb()).getFirm(token, firm) : null;
+  if (selected) return <>
+    <Overview firmName={selected.name} firmId={selected.id} overview={getDemoOverview(selected.id)} />
+    <form action={signOut} className="demo-signout"><button>Sign out</button></form>
+  </>;
+
+  return <div className="workspace demo-login"><main>
+    <h1>Welcome to EevoraDocs</h1>
+    <p>{token && firm ? "This demo account does not have access to that workspace." : "Choose a synthetic account to explore a local workspace."}</p>
+    <form action={signIn}>{demoAccounts.map(account =>
+      <button key={account.id} name="account" value={account.id}>{account.firmName}</button>
+    )}</form>
+  </main></div>;
+}
