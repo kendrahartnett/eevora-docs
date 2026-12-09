@@ -78,9 +78,10 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     assert.deepEqual((await db.query("SELECT status FROM request_items WHERE id=$1", [waived])).rows, [{ status: "waived" }]);
     assert.deepEqual((await db.query("SELECT status,version FROM request_items WHERE id=$1", [pending])).rows, [{ status: "requested", version: 2 }]);
     assert.equal((await db.query("SELECT status FROM requests WHERE id=$1", [ids[0][2]])).rows[0].status, "issued");
-    assert.equal((await db.query("SELECT * FROM checklist_recalculation_outbox")).rowCount, 4);
+    const outbox = () => db.query("SELECT o.event_id FROM checklist_recalculation_outbox o JOIN request_item_events e ON (e.firm_id,e.id)=(o.firm_id,o.event_id) WHERE e.item_id=ANY($1::uuid[])", [[ownItem,waived,pending]]);
+    assert.equal((await outbox()).rowCount, 4);
     await scope(firms[1]);
-    assert.equal((await db.query("SELECT * FROM checklist_recalculation_outbox")).rowCount, 0);
+    assert.equal((await outbox()).rowCount, 0);
     await db.query("ROLLBACK");
     await db.query("SET ROLE eevora_demo");
     tables.push("request_items", "request_item_events");
@@ -88,7 +89,8 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     for (const table of tables) assert.equal((await db.query(`SELECT id FROM ${table}`)).rowCount, 0);
     assert.equal((await db.query("SELECT * FROM checklist_recalculation_outbox")).rowCount, 0);
     await db.query("RESET ROLE");
-    for (const table of tables) assert.equal((await db.query(`SELECT id FROM ${table}`)).rowCount, 0);
+    assert.equal((await db.query("SELECT id FROM requests WHERE id=$1", [ids[0][2]])).rowCount, 0);
+    assert.equal((await outbox()).rowCount, 0);
   } finally {
     await db.query("ROLLBACK");
     db.release();

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { withStaffFirm } from "./staff-db";
+import { can, type Role } from "./permissions.ts";
 
 export const labels = {
   missing: "Missing", requested: "Requested", received: "Received",
@@ -39,8 +40,9 @@ export async function issueRequest(tx: Transaction, firm: string, actor: string,
 }
 
 export async function canWaiveDocuments(tx: Transaction, firm: string, actor: string) {
-  return Boolean((await tx.execute(sql`SELECT 1 FROM memberships WHERE firm_id=${firm}
-    AND user_id=${actor} AND active AND (role IN ('owner','admin') OR can_waive_documents)`)).rows.length);
+  const [member] = (await tx.execute<{ role: Role; can_waive_documents: boolean }>(sql`SELECT role, can_waive_documents FROM memberships WHERE firm_id=${firm}
+    AND user_id=${actor} AND active`)).rows;
+  return !!member && can(member.role, "waive", member.can_waive_documents);
 }
 
 export async function changeItemStatus(tx: Transaction, firm: string, actor: string, item: string, version: number, target: string, reason: string) {

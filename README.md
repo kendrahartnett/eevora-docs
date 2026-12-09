@@ -42,3 +42,7 @@ exports.onExecutePostLogin = async (event, api) => {
 Using the local migration account, provision an active membership in `memberships` for the test user's exact Auth0 subject (for example, `auth0|...`) and the configured demo firm. The app checks the signed MFA claim and active membership on every staff page and write. Verify successful enrollment, subsequent challenge, denied access without the claim, and denied access after membership removal before considering the tenant integration verified.
 
 Staff screens currently support listing and creating clients, engagements, and draft requests against the local database. Draft creation does not issue a request or send email.
+
+Run `npm run worker:local` in a separate terminal after applying the migrations. The synthetic pg-boss worker consumes committed checklist events and records processing in PostgreSQL. This local worker uses the synthetic database administrator for dispatch across demo firms. A shared deployment requires a separate least-privilege worker identity and authorization tests.
+
+The firm selector lists only active memberships in the configured demo firms. Waivers are available to owners, admins, and staff with delegated waiver permission.

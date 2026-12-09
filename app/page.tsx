@@ -31,8 +31,8 @@ async function signOut() {
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ firm?: string | string[]; view?: string; signIn?: string }> }) {
   if (process.env.EEVORA_AUTH_MODE === "auth0") {
-    const { view, signIn } = await searchParams;
-    return <StaffWorkspace view={view} callbackFailed={signIn === "callback_failed"} />;
+    const { view, signIn, firm } = await searchParams;
+    return <StaffWorkspace view={view} selectedFirm={typeof firm === "string" ? firm : undefined} callbackFailed={signIn === "callback_failed"} />;
   }
   if (process.env.NODE_ENV !== "development") {
     return <div className="workspace demo-login"><main><h1>EevoraDocs</h1><p>Synthetic sign-in runs in local development.</p></main></div>;
