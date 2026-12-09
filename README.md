@@ -46,3 +46,14 @@ Staff screens currently support listing and creating clients, engagements, and d
 Run `npm run worker:local` in a separate terminal after applying migrations. The worker uses a dedicated non-admin role and queue schema. It can process outbox records for the two synthetic firms. It has no access to client, request, membership, or session tables.
 
 The firm selector lists only active memberships in the configured demo firms. Waivers are available to owners, admins, and staff with delegated waiver permission.
+
+## Accessibility regression check
+
+With Chrome installed, run the synthetic sign-in and overview checks against a separate local development launch. Stop any existing development instance first because Next.js locks the development output directory.
+
+```powershell
+$env:EEVORA_AUTH_MODE='demo'
+npm run dev -- --port 3001
+```
+
+In another terminal run `npm run test:a11y`. The suite checks keyboard skip navigation, appearance persistence, reduced-motion mode, axe rules, and horizontal reflow at 1440, 834, 390, and 320 CSS pixels. This suite covers the synthetic sign-in and overview. It does not certify accessibility for the Auth0-hosted screens or every staff workflow.

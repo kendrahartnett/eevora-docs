@@ -4,6 +4,7 @@ import { mfaClaim, staffAuth } from "./auth0";
 import { withStaffFirm } from "./staff-db";
 import { canWaiveDocuments, changeItemStatus, issueRequest, labels, nextStatuses, type ItemStatus } from "./checklist";
 import { demoAccounts } from "./local-db";
+import { Appearance } from "./appearance";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -72,7 +73,7 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm }: { v
   }));
   if (!data) return <main><h1>Workspace access unavailable</h1><p>Your test account needs an active firm membership.</p><a href="/auth/logout">Sign out</a></main>;
   const current = view === "engagements" || view === "requests" ? view : "clients";
-  return <div className="workspace staff-workspace"><a className="skip-link" href="#workspace-content">Skip to content</a><header><strong>EevoraDocs</strong><small>Test workspace · Email off</small><a href="/auth/logout">Sign out</a></header>
+  return <div className="workspace staff-workspace"><a className="skip-link" href="#workspace-content">Skip to content</a><header><strong>EevoraDocs</strong><small>Test workspace · Email off</small><Appearance /><a href="/auth/logout">Sign out</a></header>
     <aside><form method="get"><input type="hidden" name="view" value={current} />
       <label>Firm<select name="firm" defaultValue={firm}>{available.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
       <button>Switch firm</button>
