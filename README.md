@@ -56,4 +56,6 @@ $env:EEVORA_AUTH_MODE='demo'
 npm run dev -- --port 3001
 ```
 
-In another terminal run `npm run test:a11y`. The suite checks keyboard skip navigation, appearance persistence, reduced-motion mode, axe rules, and horizontal reflow at 1440, 834, 390, and 320 CSS pixels. This suite covers the synthetic sign-in and overview. It does not certify accessibility for the Auth0-hosted screens or every staff workflow.
+In another terminal run `npm run test:a11y`. The suite checks keyboard skip navigation, appearance persistence, reduced-motion mode, axe rules, and horizontal reflow at 1440, 834, 390, and 320 CSS pixels. It exercises synthetic sign-in, overview, client creation, engagement creation, request issuance, receipt, and acceptance.
+
+With the Auth0 test app running on port 3000, run `node scripts/check-auth0-accessibility.mjs` to scan hosted sign-in at the same widths in both browser color schemes. The hosted authenticator challenge was manually checked at 402 CSS pixels. The prompt exposed a heading, instructions, a labeled code field and a Continue button. Focus moved from code to Continue and back with Tab and Shift+Tab. The numeric field accepted pasted digits, and the page had no horizontal overflow. Auth0 sets autocomplete to off, so automatic code suggestions depend on the provider and browser. No challenge was submitted during this manual check. These checks document tested behavior rather than full accessibility conformance.
