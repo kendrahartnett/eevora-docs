@@ -3,6 +3,9 @@ import { test } from "node:test";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { changeItemStatus, issueRequest } from "../app/checklist.ts";
+import { routineReminderEligible } from "../app/checklist.ts";
+import { createDraftRequest, publishTemplate } from "../app/request-templates.ts";
+import { saveClient, setClientLifecycle, setReminderPause } from "../app/client-operations.ts";
 
 test("client work RLS isolates reads and writes on a reused physical connection", async () => {
   const pool = new pg.Pool({ host: "127.0.0.1", port: 55432, database: "eevora_synthetic", user: "eevora_local", max: 1 });
@@ -80,7 +83,27 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     assert.equal((await db.query("SELECT status FROM requests WHERE id=$1", [ids[0][2]])).rows[0].status, "issued");
     const outbox = () => db.query("SELECT o.event_id FROM checklist_recalculation_outbox o JOIN request_item_events e ON (e.firm_id,e.id)=(o.firm_id,o.event_id) WHERE e.item_id=ANY($1::uuid[])", [[ownItem,waived,pending]]);
     assert.equal((await outbox()).rowCount, 4);
+    assert.equal(await publishTemplate(tx, firms[0][0], "Synthetic template", "W-2\n1099"), true);
+    const template = (await db.query("SELECT id FROM request_templates WHERE name='Synthetic template'")).rows[0].id;
+    assert.equal(await createDraftRequest(tx, firms[0][0], ids[0][1], { id: template, version: 1 }), true);
+    const previousYear = (await db.query("INSERT INTO engagements(firm_id,client_id,tax_year,service_type) VALUES ($1,$2,2025,'tax') RETURNING id",[firms[0][0],ids[0][0]])).rows[0].id;
+    assert.equal(await publishTemplate(tx, firms[0][0], "Synthetic template", "Revised checklist", template), true);
+    assert.equal(await createDraftRequest(tx, firms[0][0], previousYear, { id: template, version: 2 }), true);
+    const copies = (await db.query("SELECT e.tax_year,i.label FROM request_items i JOIN requests r ON (i.firm_id,i.request_id)=(r.firm_id,r.id) JOIN engagements e ON (e.firm_id,e.id)=(r.firm_id,r.engagement_id) WHERE r.template_id=$1 ORDER BY e.tax_year,i.label", [template])).rows;
+    assert.deepEqual(copies, [{tax_year:2025,label:"Revised checklist"},{tax_year:2026,label:"1099"},{tax_year:2026,label:"W-2"}]);
+    assert.equal(await saveClient(tx, firms[0][0], { id: ids[1][0], name:"Blocked", email:"", relationship:"current", allowed:false }), false);
+    assert.equal(await setClientLifecycle(tx, firms[0][0], ids[0][0], false), true);
+    assert.equal(await createDraftRequest(tx, firms[0][0], ids[0][1]), false);
+    assert.equal(await setClientLifecycle(tx, firms[0][0], ids[0][0], true), true);
+    assert.equal(await setReminderPause(tx, firms[0][0], "request", ids[0][2], true), true);
+    assert.equal(await setReminderPause(tx, firms[0][0], "request", ids[1][2], true), false);
+    const eligibility = {status:"issued", client_status:"active", client_paused:false, reminders_paused:false};
+    assert.equal(routineReminderEligible({status:"requested"}, eligibility), true);
+    for (const status of ["received","accepted","waived","needs_replacement","missing"]) assert.equal(routineReminderEligible({status}, eligibility), false);
+    for (const key of ["client_paused","reminders_paused"]) assert.equal(routineReminderEligible({status:"requested"}, {...eligibility,[key]:true}), false);
     await scope(firms[1]);
+    assert.equal(await createDraftRequest(tx, firms[1][0], ids[1][1], {id:template,version:1}), false);
+    assert.equal((await db.query("SELECT id FROM request_templates WHERE id=$1",[template])).rowCount,0);
     assert.equal((await outbox()).rowCount, 0);
     await db.query("ROLLBACK");
     await db.query("SET ROLE eevora_demo");
