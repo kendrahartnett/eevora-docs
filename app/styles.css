@@ -14,7 +14,7 @@
 .demo-signout { padding: 1rem; }
 .workspace main a { color: var(--accent); }
 .staff-workspace form { display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; margin-block: 1rem; }
-.staff-workspace label { display: grid; gap: .25rem; }
+.staff-workspace label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; min-width: 0; max-width: 100%; }
 .staff-workspace input, .staff-workspace select { font: inherit; padding: .4rem; border-radius: .35rem; }
 body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #11101a; }
 .workspace { --surface: #11101a; --text: #faf6ff; --muted: #c4b8d4; --line: #403650; --accent: #e7b0ff; display: grid; grid-template-columns: 232px minmax(0,1fr); grid-template-rows: auto 1fr; min-height: 100vh; background: var(--surface); color: var(--text); }

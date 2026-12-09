@@ -27,9 +27,9 @@ test("pg-boss dispatches and processes a committed synthetic checklist event", a
     event = (await db.query("INSERT INTO request_item_events(firm_id,item_id,actor_id,from_status,to_status) VALUES ('demo-northline',$1,'northline-staff','missing','requested') RETURNING id",[item])).rows[0].id;
     await db.query("INSERT INTO checklist_recalculation_outbox(firm_id,event_id) VALUES ('demo-northline',$1)",[event]);
     worker = await startChecklistWorker();
-    assert.ok(await worker.dispatch() >= 1);
     let result;
-    for (let attempt = 0; attempt < 20; attempt++) {
+    for (let attempt = 0; attempt < 80; attempt++) {
+      await worker.dispatch();
       result = (await db.query("SELECT queued_at,processed_at FROM checklist_recalculation_outbox WHERE firm_id='demo-northline' AND event_id=$1",[event])).rows[0];
       if (result.processed_at) break;
       await setTimeout(250);

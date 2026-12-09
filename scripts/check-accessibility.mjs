@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { randomUUID } from "node:crypto";
 
 const origin = "http://127.0.0.1:3001";
 const browser = await chromium.launch({ channel: "chrome" });
@@ -29,6 +30,37 @@ try {
       await scan(`Overview ${theme} ${width}px`);
       await page.reload();
       await page.waitForFunction(value => document.documentElement.dataset.appearance === value, theme);
+    }
+    const client = "Synthetic browser " + randomUUID();
+    const route = view => origin + "/?firm=demo-northline&view=" + view;
+    await page.goto(route("clients"));
+    await page.getByLabel("Display name").fill(client);
+    await page.getByRole("button", { name: "Add client" }).click();
+    await page.getByText(client + " · active", { exact: true }).waitFor();
+    await page.goto(route("engagements"));
+    await page.locator('select[name="client"]').selectOption({ label: client });
+    await page.getByLabel("Tax year").fill("2026");
+    await page.getByRole("button", { name: "Create engagement" }).click();
+    await page.getByText(client + " · 2026 · tax · draft", { exact: true }).waitFor();
+    await page.goto(route("requests"));
+    await page.locator('select[name="engagement"]').selectOption({ label: client + " · 2026 · tax" });
+    await page.getByRole("button", { name: "Create draft request" }).click();
+    const request = page.locator("section").filter({ has: page.getByRole("heading", { name: client + " · 2026" }) });
+    await request.getByLabel("Document needed").fill("Synthetic W-2");
+    await request.getByRole("button", { name: "Add checklist item" }).click();
+    await request.getByRole("button", { name: "Issue request locally" }).click();
+    await request.getByText("issued · Email off", { exact: true }).waitFor();
+    await request.getByLabel("Receipt method").fill("Synthetic in-person handoff");
+    await request.getByRole("button", { name: "Record receipt" }).click();
+    await request.getByRole("button", { name: "Accept document" }).click();
+    await request.getByText("Synthetic W-2 · Accepted", { exact: true }).waitFor();
+    for (const view of ["clients", "engagements", "requests"]) {
+      await page.goto(route(view));
+      for (const theme of ["dark", "light"]) {
+        await page.getByRole("combobox", { name: "Appearance" }).selectOption(theme);
+        await page.waitForFunction(value => document.documentElement.dataset.appearance === value, theme);
+        await scan(`${view} ${theme} ${width}px`);
+      }
     }
     await context.close();
   }

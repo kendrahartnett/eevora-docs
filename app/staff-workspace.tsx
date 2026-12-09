@@ -5,17 +5,24 @@ import { withStaffFirm } from "./staff-db";
 import { canWaiveDocuments, changeItemStatus, issueRequest, labels, nextStatuses, type ItemStatus } from "./checklist";
 import { demoAccounts } from "./local-db";
 import { Appearance } from "./appearance";
+import { cookies } from "next/headers";
+import { getLocalDb } from "./local-db";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-async function staffSubject() {
+async function staffSubject(firm?: string) {
+  if (process.env.NODE_ENV === "development" && process.env.EEVORA_AUTH_MODE === "demo" && firm) {
+    const token = (await cookies()).get("eevora-local-demo")?.value;
+    const account = demoAccounts.find(entry => entry.firmId === firm);
+    if (token && account && await (await getLocalDb()).getFirm(token, firm)) return account.id;
+  }
   const session = await staffAuth()?.getSession();
   return session?.user[mfaClaim] === true && typeof session.user.sub === "string" ? session.user.sub : null;
 }
 
 async function createRecord(firm: string, form: FormData) {
   "use server";
-  const subject = await staffSubject();
+  const subject = await staffSubject(firm);
   if (!subject || !firm) throw new Error("Staff access required.");
   const value = (key: string) => String(form.get(key) ?? "").trim();
   const kind = value("kind");
@@ -48,7 +55,7 @@ async function createRecord(firm: string, form: FormData) {
 
 export async function StaffWorkspace({ view, callbackFailed, selectedFirm }: { view?: string; callbackFailed?: boolean; selectedFirm?: string }) {
   const session = await staffAuth()?.getSession();
-  const subject = session?.user[mfaClaim] === true && typeof session.user.sub === "string" ? session.user.sub : null;
+  const subject = await staffSubject(selectedFirm);
   if (!subject) return <div className="workspace demo-login"><main>
     <h1>{session ? "MFA confirmation required" : "EevoraDocs staff sign-in"}</h1>
     <p>{session ? "Auth0 returned a session without the required MFA confirmation. Workspace access is blocked." : "Sign in with your test account and complete multi-factor authentication."}</p>

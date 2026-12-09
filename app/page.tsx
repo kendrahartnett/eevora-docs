@@ -40,6 +40,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const token = (await cookies()).get(cookieName)?.value;
   const { firm } = await searchParams;
   const selected = token && typeof firm === "string" ? await (await getLocalDb()).getFirm(token, firm) : null;
+  const { view } = await searchParams;
+  if (selected && view && process.env.EEVORA_AUTH_MODE === "demo") return <StaffWorkspace view={view} selectedFirm={selected.id} />;
   if (selected) return <>
     <Overview firmName={selected.name} firmId={selected.id} overview={getDemoOverview(selected.id)} />
     <form action={signOut} className="demo-signout"><button>Sign out</button></form>
