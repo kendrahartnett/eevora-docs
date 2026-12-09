@@ -12,7 +12,7 @@ export async function startChecklistWorker() {
     await boss.start();
     await boss.createQueue(queue + "-failed");
     await boss.createQueue(queue, { retryLimit: 3, retryDelay: 2, retryBackoff: true, deadLetter: queue + "-failed" });
-    await boss.work(queue, { pollingIntervalSeconds: 1 }, async jobs => {
+    await boss.work(queue, { pollingIntervalSeconds: 1, batchSize: 25 }, async jobs => {
       for (const { data } of jobs) {
         if (!data || typeof data.firmId !== "string" || typeof data.eventId !== "string") throw new Error("Invalid checklist job");
         // The composite key scopes completion to the event's firm. No external side effects.

@@ -47,6 +47,8 @@ Run `npm run worker:local` in a separate terminal after applying migrations. The
 
 The firm selector lists only active memberships in the configured demo firms. Waivers are available to owners, admins, and staff with delegated waiver permission.
 
+Phase 2 adds the searchable client directory, client details and lifecycle, local contact permission, tax-year links, versioned checklist templates, verification queue, overview counts, and scoped reminder pauses. Templates copy their checklist to new drafts, so publishing a revision preserves earlier requests. Routine reminder eligibility is a local preview only. Client upload, mailbox review, and live email remain later-phase integrations.
+
 ## Accessibility regression check
 
 With Chrome installed, run the synthetic sign-in and overview checks against a separate local development launch. Stop any existing development instance first because Next.js locks the development output directory.
