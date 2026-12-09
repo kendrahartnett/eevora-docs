@@ -2,11 +2,11 @@ import { PgBoss } from "pg-boss";
 import pg from "pg";
 
 const queue = "synthetic-checklist-recalculation";
-const connectionString = "postgresql://eevora_local@127.0.0.1:55432/eevora_synthetic";
+const connectionString = "postgresql://eevora_worker@127.0.0.1:55432/eevora_synthetic";
 
 export async function startChecklistWorker() {
   const pool = new pg.Pool({ connectionString });
-  const boss = new PgBoss({ connectionString });
+  const boss = new PgBoss({ connectionString, schema: "eevora_jobs", createSchema: false });
   boss.on("error", () => console.error("Local checklist queue error"));
   try {
     await boss.start();
