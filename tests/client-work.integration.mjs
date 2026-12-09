@@ -4,6 +4,7 @@ import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { changeItemStatus, issueRequest } from "../app/checklist.ts";
 import { routineReminderEligible } from "../app/checklist.ts";
+import { runMailCommand } from "../app/synthetic-mail.ts";
 import { createDraftRequest, publishTemplate } from "../app/request-templates.ts";
 import { saveClient, setClientLifecycle, setReminderPause } from "../app/client-operations.ts";
 
@@ -20,7 +21,7 @@ test("client work RLS isolates reads and writes on a reused physical connection"
   const scope = ([firm, user]) => db.query("SELECT set_config('eevora.firm_id',$1,true), set_config('eevora.user_id',$2,true)", [firm, user]);
   try {
     await db.query("BEGIN");
-    await db.query("UPDATE memberships SET can_waive_documents=(user_id='northline-staff') WHERE user_id IN ('northline-staff','cedar-staff')");
+    await db.query("UPDATE memberships SET can_waive_documents=(user_id='northline-staff'), role=CASE WHEN user_id='northline-staff' THEN 'admin' ELSE 'staff' END WHERE user_id IN ('northline-staff','cedar-staff')");
     await db.query("SET LOCAL ROLE eevora_demo");
     const ids = [];
     for (const identity of firms) {
@@ -97,6 +98,38 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     assert.equal(await setClientLifecycle(tx, firms[0][0], ids[0][0], true), true);
     assert.equal(await setReminderPause(tx, firms[0][0], "request", ids[0][2], true), true);
     assert.equal(await setReminderPause(tx, firms[0][0], "request", ids[1][2], true), false);
+    const [firm,actor] = firms[0];
+    const command = (action, id = "") => runMailCommand(tx, firm, actor, action, id);
+    assert.equal(await saveClient(tx, firm, {id:ids[0][0],name:"Synthetic email client",relationship:"current",email:"demo@example.invalid",allowed:true}),true);
+    assert.equal(await command("automatic"),false);
+    assert.equal(await setReminderPause(tx, firm, "request", ids[0][2], false),true);
+    await command("plan");
+    await command("plan");
+    const draft = (await db.query("SELECT id,state FROM synthetic_mail WHERE item_id=$1",[pending])).rows;
+    assert.equal(draft.length,1);
+    assert.equal(draft[0].state,"draft");
+    await command("dispatch");
+    assert.equal((await db.query("SELECT state FROM synthetic_mail WHERE id=$1",[draft[0].id])).rows[0].state,"draft");
+    await scope(firms[1]);
+    assert.equal(await runMailCommand(tx,...firms[1],"approve",draft[0].id),false);
+    assert.equal((await db.query("SELECT id FROM synthetic_mail WHERE id=$1",[draft[0].id])).rowCount,0);
+    await scope(firms[0]);
+    assert.equal(await command("approve",draft[0].id),true);
+    await command("pause");
+    assert.equal(await command("dispatch"),false);
+    await command("resume");
+    await command("dispatch");
+    const dispatched = (await db.query("SELECT state,simulated_at FROM synthetic_mail WHERE id=$1",[draft[0].id])).rows[0];
+    assert.equal(dispatched.state,"simulated");
+    await command("dispatch");
+    assert.deepEqual((await db.query("SELECT state,simulated_at FROM synthetic_mail WHERE id=$1",[draft[0].id])).rows[0],dispatched);
+    assert.equal(await issueRequest(tx, firm, actor, (await db.query("SELECT id FROM requests WHERE engagement_id=$1",[previousYear])).rows[0].id, 1),true);
+    await command("plan");
+    const stale = (await db.query("SELECT id,item_id FROM synthetic_mail WHERE state='draft'")).rows[0];
+    await command("approve",stale.id);
+    assert.equal(await changeItemStatus(tx,firm,actor,stale.item_id,2,"received","Synthetic receipt"),true);
+    await command("dispatch");
+    assert.equal((await db.query("SELECT state FROM synthetic_mail WHERE id=$1",[stale.id])).rows[0].state,"suppressed");
     const eligibility = {status:"issued", client_status:"active", client_paused:false, reminders_paused:false};
     assert.equal(routineReminderEligible({status:"requested"}, eligibility), true);
     for (const status of ["received","accepted","waived","needs_replacement","missing"]) assert.equal(routineReminderEligible({status}, eligibility), false);

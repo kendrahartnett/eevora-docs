@@ -36,6 +36,7 @@ try {
   await db.query("GRANT UPDATE (status, version) ON request_items TO eevora_demo");
   await db.query("GRANT SELECT, INSERT ON checklist_recalculation_outbox TO eevora_demo");
   await db.query("GRANT SELECT, INSERT ON request_templates, request_template_versions, client_operation_events TO eevora_demo");
+  await db.query("GRANT SELECT, INSERT, UPDATE ON synthetic_mail, synthetic_mail_settings TO eevora_demo");
   await db.query("GRANT UPDATE (name) ON request_templates TO eevora_demo");
   await db.query("GRANT SELECT, INSERT, DELETE ON sessions TO eevora_demo");
   await db.query("COMMIT");

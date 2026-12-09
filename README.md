@@ -49,6 +49,8 @@ The firm selector lists only active memberships in the configured demo firms. Wa
 
 Phase 2 adds the searchable client directory, client details and lifecycle, local contact permission, tax-year links, versioned checklist templates, verification queue, overview counts, and scoped reminder pauses. Templates copy their checklist to new drafts, so publishing a revision preserves earlier requests. Routine reminder eligibility is a local preview only. Client upload, mailbox review, and live email remain later-phase integrations.
 
+In the Phase 3 Email queue, allow contact on a synthetic client with an `@example.invalid` address, issue a checklist request, then plan a synthetic reminder. Owners and admins can approve drafts and simulate dispatch. Only owners can enable Automatic simulation. Switching to Review converts scheduled reminders to drafts. Dispatch records an outcome locally after checking current eligibility. This slice handles one routine reminder per item and uses an explicit dispatch button.
+
 ## Accessibility regression check
 
 With Chrome installed, run the synthetic sign-in and overview checks against a separate local development launch. Stop any existing development instance first because Next.js locks the development output directory.
