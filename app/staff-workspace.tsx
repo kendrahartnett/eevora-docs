@@ -34,7 +34,7 @@ async function createRecord(firm: string, form: FormData) {
     if (kind === "mail") {
       const command = value("command");
       return (command !== "approve" || uuid.test(value("message"))) &&
-        runMailCommand(tx, firm, subject, command, value("message"));
+        runMailCommand(tx, firm, subject, command, value("message"), {subject:value("subject"),body:value("body")});
     }
     if (kind === "client" || kind === "edit-client") {
       if (kind === "edit-client" && !uuid.test(value("client"))) return false;
@@ -166,6 +166,12 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
           </>}
         </form>
         {!data.mail.length && <p>No synthetic reminders queued.</p>}
+        {data.mailSettings.role !== "staff" && <form action={save}>
+          <input type="hidden" name="kind" value="mail" />
+          <label>Template subject<input name="subject" required maxLength={120} /></label>
+          <label>Template body<textarea name="body" required maxLength={2000} /></label>
+          <button name="command" value="publish">Publish template version</button>
+        </form>}
         <ul>{data.mail.map(message => <li key={message.id}>{message.label} · {message.state}
           {message.state === "draft" && data.mailSettings?.role !== "staff" && <form action={save}>
             <input type="hidden" name="kind" value="mail" /><input type="hidden" name="message" value={message.id} />

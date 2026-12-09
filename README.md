@@ -49,7 +49,9 @@ The firm selector lists only active memberships in the configured demo firms. Wa
 
 Phase 2 adds the searchable client directory, client details and lifecycle, local contact permission, tax-year links, versioned checklist templates, verification queue, overview counts, and scoped reminder pauses. Templates copy their checklist to new drafts, so publishing a revision preserves earlier requests. Routine reminder eligibility is a local preview only. Client upload, mailbox review, and live email remain later-phase integrations.
 
-In the Phase 3 Email queue, allow contact on a synthetic client with an `@example.invalid` address, issue a checklist request, then plan a synthetic reminder. Owners and admins can approve drafts and simulate dispatch. Only owners can enable Automatic simulation. Switching to Review converts scheduled reminders to drafts. Dispatch records an outcome locally after checking current eligibility. This slice handles one routine reminder per item and uses an explicit dispatch button.
+In the Phase 3 Email queue, allow contact on a synthetic client with an `@example.invalid` address, then issue a checklist request. Owners and admins can publish template versions, approve drafts, and simulate dispatch. Only owners can enable Automatic simulation. Switching to Review converts scheduled reminders to drafts.
+
+After migrating, run `npm run worker:mail:local` to plan and process synthetic reminders for the two demo firms, or append `-- --once` for a single pass. The cadence is day 0, 7, and 14 from issuance, with one pending stage per item. Dispatch runs weekdays from 9 a.m. to 5 p.m. in the firm's configured database timezone, defaulting to America/Chicago. Queue entries pin their template version. Dispatch revalidates eligibility and records simulated delivery or suppression in PostgreSQL. There is no email provider connection.
 
 ## Accessibility regression check
 
