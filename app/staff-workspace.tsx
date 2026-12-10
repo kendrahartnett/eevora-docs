@@ -8,11 +8,22 @@ import { Appearance } from "./appearance";
 import { saveClient, setClientLifecycle, setReminderPause } from "./client-operations";
 import { createDraftRequest, publishTemplate } from "./request-templates";
 import { runMailCommand } from "./synthetic-mail";
+import { campaignAudience } from "./campaigns";
+import type { CampaignSegment } from "./campaign-audience";
+import { createSyntheticLink } from "./client-link";
+import { CampaignLinkForm } from "./campaign-link-form";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getLocalDb } from "./local-db";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+async function issueClientLink(firm: string, request: string, _previous: string) {
+  "use server";
+  const actor = await staffSubject(firm);
+  if (!actor || !uuid.test(request)) return "";
+  return (await withStaffFirm(actor,firm,tx=>createSyntheticLink(tx,firm,request))) ?? "";
+}
 
 async function staffSubject(firm?: string) {
   if (process.env.NODE_ENV === "development" && process.env.EEVORA_AUTH_MODE === "demo" && firm) {
@@ -31,6 +42,34 @@ async function createRecord(firm: string, form: FormData) {
   const value = (key: string) => String(form.get(key) ?? "").trim();
   const kind = value("kind");
   const saved = await withStaffFirm(subject, firm, async tx => {
+    if (kind === "annual-permission" && uuid.test(value("client"))) {
+      return Boolean((await tx.execute(sql`UPDATE clients SET annual_outreach_allowed=${value("allow")==="on"},
+        annual_outreach_suppressed=${value("suppress")==="on"} WHERE firm_id=${firm} AND id=${value("client")}`)).rowCount);
+    }
+    if (kind === "campaign") {
+      const [member] = (await tx.execute<{role:string}>(sql`SELECT role FROM memberships WHERE firm_id=${firm} AND user_id=${subject} AND active`)).rows;
+      if (!member || member.role === "staff") return false;
+      const state = value("state");
+      if (state === "draft") {
+        const season = Number(value("season"));
+        const segment = value("segment");
+        const due = new Date(value("due")+"Z");
+        if (!Number.isInteger(season) || season<2000 || season>9999 || !["current","previous","prospective"].includes(segment) ||
+          !value("subject") || value("subject").length>120 || !value("body") || value("body").length>2000 || !Number.isFinite(due.valueOf())) return false;
+        await tx.execute(sql`INSERT INTO annual_campaigns(firm_id,season,segment,subject,body,due_at)
+          VALUES (${firm},${season},${segment},${value("subject")},${value("body")},${due.toISOString()})`);
+        return true;
+      }
+      if (!uuid.test(value("campaign")) || !["scheduled","paused","cancelled"].includes(state)) return false;
+      return Boolean((await tx.execute(sql`UPDATE annual_campaigns SET state=${state},
+        approved_by=CASE WHEN ${state}='scheduled' THEN ${subject} ELSE approved_by END
+        WHERE firm_id=${firm} AND id=${value("campaign")} AND state IN ('draft','scheduled','paused')
+          AND (${state}<>'paused' OR state='scheduled')`)).rowCount);
+    }
+    if (kind === "revoke-links" && uuid.test(value("request"))) {
+      await tx.execute(sql`UPDATE synthetic_client_links SET revoked=true WHERE firm_id=${firm} AND request_id=${value("request")} AND NOT revoked`);
+      return true;
+    }
     if (kind === "mail") {
       const command = value("command");
       return (command !== "approve" || uuid.test(value("message"))) &&
@@ -107,6 +146,15 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
   const firm = selectedFirm ?? available[0]?.id;
   const save = createRecord.bind(null, firm ?? "");
   const data = firm && await withStaffFirm(subject, firm, async tx => ({
+    campaigns: view === "campaigns" ? await Promise.all((await tx.execute<{id:string;season:number;segment:CampaignSegment;subject:string;body:string;state:string;due_at:string;eligible:number|null;simulated:number|null}>(sql`
+      SELECT c.*,r.eligible,r.simulated FROM annual_campaigns c LEFT JOIN annual_campaign_runs r ON (r.firm_id,r.campaign_id)=(c.firm_id,c.id)
+      WHERE c.firm_id=${firm} ORDER BY c.due_at DESC,c.id`)).rows.map(async c=>({...c,audience:c.state==="draft"?await campaignAudience(tx,firm,c.segment):[]}))) : [],
+    campaignAdmin: view === "campaigns" && !!(await tx.execute(sql`SELECT 1 FROM memberships WHERE firm_id=${firm} AND user_id=${subject} AND active AND role IN ('admin','owner')`)).rows.length,
+    report: view === "reports" ? (await tx.execute<{documents:number;review:number;routine:number;annual:number}>(sql`SELECT
+      (SELECT count(*)::int FROM request_items WHERE firm_id=${firm}) documents,
+      (SELECT count(*)::int FROM request_items WHERE firm_id=${firm} AND status='received') review,
+      (SELECT count(*)::int FROM synthetic_delivery_events WHERE firm_id=${firm} AND event='simulated_delivered') routine,
+      (SELECT coalesce(sum(simulated),0)::int FROM annual_campaign_runs WHERE firm_id=${firm}) annual`)).rows[0] : null,
     mail: view === "mail" ? (await tx.execute<{id:string;state:string;label:string}>(sql`
       select m.id,m.state,i.label from synthetic_mail m join request_items i
         on (m.firm_id,m.item_id)=(i.firm_id,i.id) where m.firm_id=${firm} order by m.due_at desc,m.id`)).rows : [],
@@ -114,8 +162,8 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
       select coalesce(s.mode,'review') as mode,coalesce(s.paused,false) as paused,m.role
       from memberships m left join synthetic_mail_settings s on s.firm_id=m.firm_id
       where m.firm_id=${firm} and m.user_id=${subject} and m.active`)).rows[0] : null,
-    clients: (await tx.execute<{ id: string; display_name: string; status: string; relationship: string; contact_email: string | null; contact_allowed: boolean; reminders_paused: boolean }>(
-      sql`select id, display_name, status, relationship, contact_email, contact_allowed, reminders_paused from clients where firm_id=${firm} order by display_name,id`)).rows,
+    clients: (await tx.execute<{ id: string; display_name: string; status: string; relationship: string; contact_email: string | null; contact_allowed: boolean; reminders_paused: boolean; annual_outreach_allowed:boolean; annual_outreach_suppressed:boolean }>(
+      sql`select id, display_name, status, relationship, contact_email, contact_allowed, reminders_paused, annual_outreach_allowed, annual_outreach_suppressed from clients where firm_id=${firm} order by display_name,id`)).rows,
     engagements: (await tx.execute<{ id: string; client_id: string; display_name: string; tax_year: number; service_type: string; status: string }>(
       sql`select e.id,e.client_id,c.display_name,e.tax_year,e.service_type,e.status from engagements e join clients c on (c.firm_id,c.id)=(e.firm_id,e.client_id) where e.firm_id=${firm} order by e.tax_year desc,e.id`)).rows,
     requests: (await tx.execute<{ id: string; display_name: string; tax_year: number; status: string; version: number; client_id: string; reminders_paused: boolean; client_paused: boolean; client_status: string }>(
@@ -139,7 +187,7 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
       sql`select id,request_id,label,status,version from request_items where firm_id=${firm} order by label,id`)).rows : [],
   }));
   if (!data) return <main><h1>Workspace access unavailable</h1><p>Your test account needs an active firm membership.</p><a href="/auth/logout">Sign out</a></main>;
-  const current = ["engagements","requests","overview","review","mail"].includes(view ?? "") ? view : "clients";
+  const current = ["engagements","requests","overview","review","mail","campaigns","reports"].includes(view ?? "") ? view : "clients";
   const client = typeof clientId === "string" ? data.clients.find(row => row.id === clientId) : undefined;
   const search = typeof query === "string" ? query.trim().slice(0, 120) : "";
   const directory = data.clients.filter(row => !search || [row.display_name, row.contact_email].some(value => value?.toLowerCase().includes(search.toLowerCase())));
@@ -148,11 +196,37 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
       <label>Firm<select name="firm" defaultValue={firm}>{available.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
       <button>Switch firm</button>
     </form><nav aria-label="Staff workspace">
-      {([["overview","Overview"],["clients", "Clients"], ["engagements", "Engagements"], ["requests", "Document requests"],["review","Verification queue"],["mail","Email queue"]] as const).map(([key, label]) =>
+      {([["overview","Overview"],["clients", "Clients"], ["engagements", "Engagements"], ["requests", "Document requests"],["review","Verification queue"],["mail","Email queue"],["campaigns","Annual campaigns"],["reports","Reports"]] as const).map(([key, label]) =>
         <a key={key} href={`/?firm=${encodeURIComponent(firm!)}&view=${key}`} aria-current={current === key ? "page" : undefined}>{label}</a>)}
     </nav></aside>
     <main id="workspace-content" tabIndex={-1}>
-      {view === "mail" && data.mailSettings ? <>
+      {view === "campaigns" ? <>
+        <h1>Annual campaigns</h1><p>Synthetic scheduling only. Live email is off.</p>
+        {data.campaignAdmin && <form action={save}>
+          <input type="hidden" name="kind" value="campaign" /><input type="hidden" name="state" value="draft" />
+          <label>Season<input type="number" name="season" min="2000" max="9999" required /></label>
+          <label>Segment<select name="segment"><option value="current">Current</option><option value="previous">Previous</option><option value="prospective">Prospective</option></select></label>
+          <label>Subject<input name="subject" required maxLength={120} /></label>
+          <label>Body<textarea name="body" required maxLength={2000} /></label>
+          <label>Scheduled date and time (UTC)<input type="datetime-local" name="due" required /></label>
+          <button>Create campaign draft</button>
+        </form>}
+        {data.campaigns.map(c=><section key={c.id}>
+          <h2>{c.subject}</h2><p>{c.season} · {c.segment} · {c.state} · {new Date(c.due_at).toISOString()}</p>
+          <p>{c.body}</p>
+          {c.state==="draft" && <details><summary>Recipient preview ({c.audience.length})</summary><ul>{c.audience.map(r=><li key={r.email}>{r.email}</li>)}</ul></details>}
+          {c.simulated!==null && <p>Run result: {c.simulated} simulated out of {c.eligible} eligible</p>}
+          {data.campaignAdmin && ["draft","paused","scheduled"].includes(c.state) && <form action={save}>
+            <input type="hidden" name="kind" value="campaign" /><input type="hidden" name="campaign" value={c.id} />
+            {c.state==="scheduled" ? <button name="state" value="paused">Pause</button> : <button name="state" value="scheduled">{c.state==="draft"?"Approve and schedule":"Resume"}</button>}
+            <button name="state" value="cancelled">Cancel campaign</button>
+          </form>}
+        </section>)}
+      </> : view === "reports" && data.report ? <>
+        <h1>Reports</h1><p>Synthetic firm totals</p>
+        <dl><dt>Checklist items</dt><dd>{data.report.documents}</dd><dt>Awaiting review</dt><dd>{data.report.review}</dd>
+        <dt>Routine simulations delivered</dt><dd>{data.report.routine}</dd><dt>Annual simulations delivered</dt><dd>{data.report.annual}</dd></dl>
+      </> : view === "mail" && data.mailSettings ? <>
         <h1>Email queue</h1>
         <p>Simulation only. Live email is off.</p>
         <p>Mode: {data.mailSettings.mode} · {data.mailSettings.paused ? "Paused" : "Unpaused"}</p>
@@ -220,6 +294,10 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
         </details>
         {data.requests.map(r => <section key={r.id} id={`request-${r.id}`}>
           <h2>{r.display_name} · {r.tax_year}</h2><p>{r.status} · Email off</p>
+          {r.status==="issued" && <>
+            <CampaignLinkForm issue={issueClientLink.bind(null,firm!,r.id)} />
+            <form action={save}><input type="hidden" name="kind" value="revoke-links" /><input type="hidden" name="request" value={r.id} /><button>Revoke checklist links</button></form>
+          </>}
           <p>{r.client_paused ? "Client reminders paused" : r.reminders_paused ? "Request reminders paused" : "Reminders unpaused"}</p>
           <form action={save}><input type="hidden" name="kind" value="pause-request" /><input type="hidden" name="record" value={r.id} />
             <input type="hidden" name="paused" value={String(!r.reminders_paused)} /><button>{r.reminders_paused ? "Resume request reminders" : "Pause request reminders"}</button>
@@ -250,6 +328,11 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
         <h1>Clients</h1>
         {clientId ? client ? <section>
           <h2>{client.display_name}</h2><p>{client.status} · {client.reminders_paused ? "Reminders paused" : "Reminders available"} · Email off</p>
+          <form action={save}><input type="hidden" name="kind" value="annual-permission" /><input type="hidden" name="client" value={client.id} />
+            <label><input type="checkbox" name="allow" defaultChecked={client.annual_outreach_allowed} /> Allow annual outreach</label>
+            <label><input type="checkbox" name="suppress" defaultChecked={client.annual_outreach_suppressed} /> Suppress annual outreach</label>
+            <button>Save annual preferences</button>
+          </form>
           <form action={save}><input type="hidden" name="kind" value="edit-client" /><input type="hidden" name="client" value={client.id} />
             <label>Display name<input name="name" required maxLength={120} defaultValue={client.display_name} /></label>
             <label>Relationship<select name="relationship" defaultValue={client.relationship}><option value="current">Current</option><option value="previous">Previous</option><option value="prospective">Prospective</option></select></label>
