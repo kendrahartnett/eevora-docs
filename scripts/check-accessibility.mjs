@@ -64,6 +64,10 @@ try {
     const request = page.locator("section").filter({ has: page.getByRole("heading", { name: client + " · 2026" }) });
     await request.getByLabel("Document needed").fill("Synthetic W-2");
     await request.getByRole("button", { name: "Add checklist item" }).click();
+    await request.getByText("Synthetic W-2", { exact: true }).waitFor();
+    await request.getByLabel("Document needed").fill("Synthetic worksheet");
+    await request.getByRole("button", { name: "Add checklist item" }).click();
+    await request.getByText("Synthetic worksheet", { exact: true }).waitFor();
     await request.getByRole("button", { name: "Issue request locally" }).click();
     await request.getByText("issued · Email off", { exact: true }).waitFor();
     await request.getByRole("button", { name: "Create 30-minute synthetic checklist link" }).click();
@@ -81,6 +85,9 @@ try {
       await checklist.getByText("Synthetic W-2 · requested", { exact: true }).waitFor();
       assert.ok(await checklist.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Guest checklist reflow");
       assert.equal((await new AxeBuilder({ page: checklist }).analyze()).violations.length, 0);
+      const itemSelect = checklist.getByLabel("Requested document");
+      const unusedItem = await itemSelect.selectOption({ label: "Synthetic worksheet" });
+      await itemSelect.selectOption({ label: "Synthetic W-2" });
       await checklist.getByLabel("Synthetic file").setInputFiles({
         name: "test.txt", mimeType: "text/plain", buffer: Buffer.from("EEVORADOCS SYNTHETIC DOCUMENT\n"),
       });
@@ -90,11 +97,26 @@ try {
       assert.equal(receipt.status(), 303, receipt.status() === 303 ? undefined : await receipt.text());
       await checklist.getByRole("status").filter({hasText:"Submission received"}).waitFor();
       await checklist.getByText("Synthetic W-2 · received", { exact: true }).waitFor();
-      const revoked = page.waitForResponse(response => response.request().method() === "POST" && response.url().startsWith(origin + "/?"));
-      await request.getByRole("button", { name: "Revoke checklist links" }).click();
-      assert.equal((await revoked).status(), 200);
-      assert.equal((await checklist.reload()).status(), 404);
-      await checklist.getByRole("heading", { name: "Checklist unavailable" }).waitFor();
+      const secondGuest = await browser.newContext();
+      try {
+        const sharedLink = new URL(href, origin).href;
+        assert.equal((await secondGuest.request.get(sharedLink)).status(), 200);
+        const revoked = page.waitForResponse(response => response.request().method() === "POST" && response.url().startsWith(origin + "/?"));
+        await request.getByRole("button", { name: "Revoke checklist links" }).click();
+        assert.equal((await revoked).status(), 200);
+        assert.equal((await checklist.reload()).status(), 404);
+        await checklist.getByRole("heading", { name: "Checklist unavailable" }).waitFor();
+        assert.equal((await secondGuest.request.get(sharedLink)).status(), 404);
+        assert.equal((await secondGuest.request.post(sharedLink, {
+          headers: { Origin: origin },
+          multipart: {
+            item: unusedItem[0],
+            file: { name: "test.txt", mimeType: "text/plain", buffer: Buffer.from("EEVORADOCS SYNTHETIC DOCUMENT\n") },
+          },
+        })).status(), 404);
+      } finally {
+        await secondGuest.close();
+      }
     } finally {
       await guest.close();
     }
