@@ -15,12 +15,12 @@ export async function saveClient(tx: Transaction, firm: string, input: {
   if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return false;
   if (id) {
     const result = await tx.execute(sql`UPDATE clients SET display_name=${name},relationship=${relationship},
-      contact_email=${email || null},contact_allowed=${!!email && allowed},updated_at=now()
+      contact_email=${email || null},contact_allowed=${!!email && allowed},synthetic_contact_verified=${email.endsWith("@example.invalid")},updated_at=now()
       WHERE firm_id=${firm} AND id=${id}`);
     return Boolean(result.rowCount);
   }
-  await tx.execute(sql`INSERT INTO clients (firm_id,display_name,relationship,contact_email,contact_allowed)
-    VALUES (${firm},${name},${relationship},${email || null},${!!email && allowed})`);
+  await tx.execute(sql`INSERT INTO clients (firm_id,display_name,relationship,contact_email,contact_allowed,synthetic_contact_verified)
+    VALUES (${firm},${name},${relationship},${email || null},${!!email && allowed},${email.endsWith("@example.invalid")})`);
   return true;
 }
 

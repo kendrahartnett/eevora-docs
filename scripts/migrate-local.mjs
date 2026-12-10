@@ -29,6 +29,7 @@ try {
   for (const account of demoAccounts) {
     await db.query("INSERT INTO firms VALUES ($1, $2) ON CONFLICT DO NOTHING", [account.firmId, account.firmName]);
     await db.query("INSERT INTO memberships VALUES ($1, $2, true) ON CONFLICT DO NOTHING", [account.id, account.firmId]);
+    await db.query("INSERT INTO memberships(user_id,firm_id,active,role) VALUES ('synthetic-mail-worker',$1,true,'admin') ON CONFLICT DO NOTHING",[account.firmId]);
   }
   await db.query("GRANT SELECT ON firms, memberships TO eevora_demo");
   await db.query("GRANT SELECT, INSERT, UPDATE ON clients, engagements, requests TO eevora_demo");
@@ -36,6 +37,8 @@ try {
   await db.query("GRANT UPDATE (status, version) ON request_items TO eevora_demo");
   await db.query("GRANT SELECT, INSERT ON checklist_recalculation_outbox TO eevora_demo");
   await db.query("GRANT SELECT, INSERT ON request_templates, request_template_versions, client_operation_events TO eevora_demo");
+  await db.query("GRANT SELECT, INSERT, UPDATE ON synthetic_mail, synthetic_mail_settings TO eevora_demo");
+  await db.query("GRANT SELECT, INSERT ON synthetic_email_templates, synthetic_delivery_events TO eevora_demo");
   await db.query("GRANT UPDATE (name) ON request_templates TO eevora_demo");
   await db.query("GRANT SELECT, INSERT, DELETE ON sessions TO eevora_demo");
   await db.query("COMMIT");

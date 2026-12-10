@@ -8,6 +8,7 @@
     "db:migrate:local": "node scripts/migrate-local.mjs",
     "test:rls": "node --test tests/*.integration.mjs",
     "worker:local": "node scripts/checklist-worker.mjs",
+    "worker:mail:local": "node scripts/synthetic-mail-worker.mjs",
     "test:a11y": "node scripts/check-accessibility.mjs",
     "build": "next build",
     "start": "next start",
