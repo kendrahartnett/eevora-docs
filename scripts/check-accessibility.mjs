@@ -4,16 +4,21 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomUUID } from "node:crypto";
 
 const origin = "http://127.0.0.1:3001";
+const zoom = process.argv.includes("--zoom") ? 2 : 1;
 const browser = await chromium.launch({ channel: "chrome" });
 try {
-  for (const width of [1440, 834, 390, 320]) {
+  for (const width of zoom === 2 ? [1440, 834, 640] : [1440, 834, 390, 320]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     const page = await context.newPage();
+    if (zoom === 2) await context.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.zoom = "2"; });
+    });
     await page.goto(origin);
     const scan = async label => {
       const result = await new AxeBuilder({ page }).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"]).analyze();
       assert.deepEqual(result.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(n => n.target) })), [], label);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), label + " reflow");
+      if (zoom === 2) assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).zoom), "2");
       console.log(label + " passed");
     };
     await scan(`Synthetic sign-in ${width}px`);
@@ -73,6 +78,7 @@ try {
       assert.equal(response.headers()["referrer-policy"], "no-referrer");
       await checklist.getByRole("heading", { name: "Document checklist" }).waitFor();
       await checklist.getByText("Synthetic W-2 · requested", { exact: true }).waitFor();
+      assert.ok(await checklist.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Guest checklist reflow");
       assert.equal((await new AxeBuilder({ page: checklist }).analyze()).violations.length, 0);
       const revoked = page.waitForResponse(response => response.request().method() === "POST" && response.url().startsWith(origin + "/?"));
       await request.getByRole("button", { name: "Revoke checklist links" }).click();
