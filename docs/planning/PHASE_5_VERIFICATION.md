@@ -15,6 +15,8 @@ Baseline: private `main` at `a606dea`. Verification uses the loopback PostgreSQL
 
 ## Gates outside this local run
 
+Native Windows Chrome spot check: the browser toolbar confirmed 200% zoom. The synthetic sign-in screen remained readable, Northline Accounting opened the overview, and the Document Requests heading, engagement selector, and draft creation button remained exposed. Chrome zoom was reset after the check. The browser accessibility tree was inspected, but spoken screen-reader output remains unverified.
+
 Follow-up verification used Chromium with 200% CSS zoom at 1440, 834, and 640 CSS pixel viewport widths. Both staff themes passed the automated accessibility and horizontal reflow checks. Checklist-link generation now exposes a status region for pending, success, and unavailable results. Native browser zoom and spoken screen-reader output were not established by the CSS zoom and axe runs.
 
 Production provider callbacks, real-client identity verification and submission, retention and export validation, an incident exercise, qualified security and legal review, and an approved pilot are outstanding. Automated accessibility checks do not replace a manual screen-reader and zoom review. This run establishes a synthetic regression baseline.
