@@ -8,6 +8,7 @@ export function CampaignLinkForm({issue}: {issue:(previous:string,form:FormData)
   );
   return <form action={action}>
     <button disabled={pending}>Create 30-minute synthetic checklist link</button>
-    <span role="status">{pending ? "Creating checklist link…" : token ? <a href={`/client/${token}`}>Open synthetic checklist</a> : token === "" ? "Checklist link unavailable for this request." : ""}</span>
+    <span role="status" aria-atomic="true">{pending ? "Creating checklist link…" : token ? "Checklist link ready." : token === "" ? "Checklist link unavailable for this request." : ""}</span>
+    {token && !pending && <a href={`/client/${token}`}>Open synthetic checklist</a>}
   </form>;
 }

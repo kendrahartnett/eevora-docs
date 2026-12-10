@@ -15,6 +15,8 @@ Baseline: private `main` at `a606dea`. Verification uses the loopback PostgreSQL
 
 ## Gates outside this local run
 
+UI polish follow-up: the staff navigation now visually distinguishes the current page, multiline fields match other controls, and checklist creation exposes a short atomic status message with the resulting link outside the live region. The browser regression checks the success message. Spoken verification still requires a human listener: in the synthetic browser workspace, use Narrator or NVDA to sign in, navigate to Document Requests, generate a synthetic link, and confirm hearing “Checklist link ready” before tabbing to “Open synthetic checklist.”
+
 Native Windows Chrome spot check: the browser toolbar confirmed 200% zoom. The synthetic sign-in screen remained readable, Northline Accounting opened the overview, and the Document Requests heading, engagement selector, and draft creation button remained exposed. Chrome zoom was reset after the check. The browser accessibility tree was inspected, but spoken screen-reader output remains unverified.
 
 Follow-up verification used Chromium with 200% CSS zoom at 1440, 834, and 640 CSS pixel viewport widths. Both staff themes passed the automated accessibility and horizontal reflow checks. Checklist-link generation now exposes a status region for pending, success, and unavailable results. Native browser zoom and spoken screen-reader output were not established by the CSS zoom and axe runs.
