@@ -21,4 +21,10 @@ Native Windows Chrome spot check: the browser toolbar confirmed 200% zoom. The s
 
 Follow-up verification used Chromium with 200% CSS zoom at 1440, 834, and 640 CSS pixel viewport widths. Both staff themes passed the automated accessibility and horizontal reflow checks. Checklist-link generation now exposes a status region for pending, success, and unavailable results. Native browser zoom and spoken screen-reader output were not established by the CSS zoom and axe runs.
 
-Production provider callbacks, real-client identity verification and submission, retention and export validation, an incident exercise, qualified security and legal review, and an approved pilot are outstanding. Automated accessibility checks do not replace a manual screen-reader and zoom review. This run establishes a synthetic regression baseline.
+## Synthetic retention and export
+
+The local demo Reports screen lets active firm owners download a versioned JSON file with client, engagement, request, and checklist metadata. The field allowlist excludes contact email, file contents, and checklist credentials. PostgreSQL records the actor, firm, operation, time, and record count. The download is marked no-store and is generated on request.
+
+The local retention control removes only checklist links that expired at least 24 hours ago. This cutoff is for the synthetic exercise. The database preserves active links, recently expired links, and request history. Repeated runs safely return zero when there are no eligible links. Pooled PostgreSQL tests cover both firms, non-owner and inactive membership denials, the cutoff boundary, repeated runs, and audit counts.
+
+Production provider callbacks, real-client identity verification and submission, production retention, deletion, exports and backups, qualified security and legal review, and an approved pilot remain open. The [synthetic link incident exercise](SYNTHETIC_INCIDENT_EXERCISE.md) covers local containment. Spoken screen-reader verification remains open.

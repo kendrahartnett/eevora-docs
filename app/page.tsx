@@ -29,7 +29,7 @@ async function signOut() {
   redirect("/");
 }
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ firm?: string | string[]; view?: string; signIn?: string; q?: string; client?: string; duplicate?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ firm?: string | string[]; view?: string; signIn?: string; q?: string; client?: string; duplicate?: string; purged?: string }> }) {
   if (process.env.EEVORA_AUTH_MODE === "auth0") {
     const { view, signIn, firm, q, client, duplicate } = await searchParams;
     return <StaffWorkspace view={view} selectedFirm={typeof firm === "string" ? firm : undefined} callbackFailed={signIn === "callback_failed"} query={q} clientId={client} duplicate={duplicate === "1"} />;
@@ -40,8 +40,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const token = (await cookies()).get(cookieName)?.value;
   const { firm } = await searchParams;
   const selected = token && typeof firm === "string" ? await (await getLocalDb()).getFirm(token, firm) : null;
-  const { view, q, client, duplicate } = await searchParams;
-  if (selected && view && process.env.EEVORA_AUTH_MODE === "demo") return <StaffWorkspace view={view} selectedFirm={selected.id} query={q} clientId={client} duplicate={duplicate === "1"} />;
+  const { view, q, client, duplicate, purged } = await searchParams;
+  if (selected && view && process.env.EEVORA_AUTH_MODE === "demo") return <StaffWorkspace view={view} selectedFirm={selected.id} query={q} clientId={client} duplicate={duplicate === "1"} purged={purged} />;
   if (selected) return <>
     <Overview firmName={selected.name} firmId={selected.id} overview={getDemoOverview(selected.id)} />
     <form action={signOut} className="demo-signout"><button>Sign out</button></form>

@@ -13,8 +13,7 @@ import type { CampaignSegment } from "./campaign-audience";
 import { createSyntheticLink } from "./client-link";
 import { CampaignLinkForm } from "./campaign-link-form";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
-import { getLocalDb } from "./local-db";
+import { staffSubject } from "./staff-subject";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -23,16 +22,6 @@ async function issueClientLink(firm: string, request: string, _previous: string)
   const actor = await staffSubject(firm);
   if (!actor || !uuid.test(request)) return "";
   return (await withStaffFirm(actor,firm,tx=>createSyntheticLink(tx,firm,request))) ?? "";
-}
-
-async function staffSubject(firm?: string) {
-  if (process.env.NODE_ENV === "development" && process.env.EEVORA_AUTH_MODE === "demo" && firm) {
-    const token = (await cookies()).get("eevora-local-demo")?.value;
-    const account = demoAccounts.find(entry => entry.firmId === firm);
-    if (token && account && await (await getLocalDb()).getFirm(token, firm)) return account.id;
-  }
-  const session = await staffAuth()?.getSession();
-  return session?.user[mfaClaim] === true && typeof session.user.sub === "string" ? session.user.sub : null;
 }
 
 async function createRecord(firm: string, form: FormData) {
@@ -128,8 +117,8 @@ async function createRecord(firm: string, form: FormData) {
   revalidatePath("/");
 }
 
-export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query, clientId, duplicate }: {
-  view?: string; callbackFailed?: boolean; selectedFirm?: string; query?: string; clientId?: string; duplicate?: boolean;
+export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query, clientId, duplicate, purged }: {
+  view?: string; callbackFailed?: boolean; selectedFirm?: string; query?: string; clientId?: string; duplicate?: boolean; purged?: string;
 }) {
   const session = await staffAuth()?.getSession();
   const subject = await staffSubject(selectedFirm);
@@ -146,6 +135,8 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
   const firm = selectedFirm ?? available[0]?.id;
   const save = createRecord.bind(null, firm ?? "");
   const data = firm && await withStaffFirm(subject, firm, async tx => ({
+    governance: view === "reports" && process.env.NODE_ENV === "development" && process.env.EEVORA_AUTH_MODE === "demo" &&
+      (await tx.execute<{ allowed: boolean }>(sql`SELECT public.is_synthetic_firm_owner(${firm}) AS allowed`)).rows[0]?.allowed,
     campaigns: view === "campaigns" ? await Promise.all((await tx.execute<{id:string;season:number;segment:CampaignSegment;subject:string;body:string;state:string;due_at:string;eligible:number|null;simulated:number|null}>(sql`
       SELECT c.*,r.eligible,r.simulated FROM annual_campaigns c LEFT JOIN annual_campaign_runs r ON (r.firm_id,r.campaign_id)=(c.firm_id,c.id)
       WHERE c.firm_id=${firm} ORDER BY c.due_at DESC,c.id`)).rows.map(async c=>({...c,audience:c.state==="draft"?await campaignAudience(tx,firm,c.segment):[]}))) : [],
@@ -226,6 +217,17 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
         <h1>Reports</h1><p>Synthetic firm totals</p>
         <dl><dt>Checklist items</dt><dd>{data.report.documents}</dd><dt>Awaiting review</dt><dd>{data.report.review}</dd>
         <dt>Routine simulations delivered</dt><dd>{data.report.routine}</dd><dt>Annual simulations delivered</dt><dd>{data.report.annual}</dd></dl>
+        {data.governance && firm && <section>
+          <h2>Synthetic data controls</h2>
+          <form method="post" action={`/synthetic-governance?firm=${encodeURIComponent(firm)}&action=export`}>
+            <button>Download synthetic firm export</button>
+          </form>
+          <p>Remove synthetic checklist links that expired at least 24 hours ago.</p>
+          <form method="post" action={`/synthetic-governance?firm=${encodeURIComponent(firm)}&action=purge`}>
+            <button>Remove expired synthetic links</button>
+          </form>
+          {typeof purged === "string" && /^\d{1,10}$/.test(purged) && <p role="status">Expired links removed: {purged}</p>}
+        </section>}
       </> : view === "mail" && data.mailSettings ? <>
         <h1>Email queue</h1>
         <p>Simulation only. Live email is off.</p>
@@ -264,7 +266,7 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
         {!data.items.some(i => i.status === "received") && <p>No documents awaiting review.</p>}
         <ul>{data.items.filter(i => i.status === "received").map(i => {
           const request = data.requests.find(r => r.id === i.request_id);
-          return <li key={i.id}><a href={`/?firm=${encodeURIComponent(firm!)}&view=requests#request-${i.request_id}`}>{i.label} · {request?.display_name} · {request?.tax_year}</a></li>;
+          return <li key={i.id}><a href={`/?firm=${encodeURIComponent(firm!)}&view=requests#request-${i.request_id}`}>{i.label} · {request?.display_name} · {request?.tax_year}</a> · Received</li>;
         })}</ul>
       </> : view === "engagements" ? <>
         <h1>Engagements</h1>
