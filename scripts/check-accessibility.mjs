@@ -68,6 +68,7 @@ try {
     await request.getByText("issued · Email off", { exact: true }).waitFor();
     await request.getByRole("button", { name: "Create 30-minute synthetic checklist link" }).click();
     const href = await request.getByRole("link", { name: "Open synthetic checklist" }).getAttribute("href");
+    await request.getByRole("status").filter({ hasText: "Checklist link ready." }).waitFor();
     assert.ok(href);
     const guest = await browser.newContext({ viewport: { width, height: 900 } });
     try {

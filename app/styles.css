@@ -5,7 +5,11 @@
 .staff-workspace aside form, .staff-workspace aside label { min-width: 0; }
 .staff-workspace select, .staff-workspace input { max-width: 100%; }
 .staff-workspace main { min-width: 0; overflow-wrap: anywhere; }
-.staff-workspace nav a[aria-current="page"] { text-decoration-thickness: .16em; }
+.staff-workspace nav a { background: transparent; margin-block: .15rem; }
+.staff-workspace nav a:hover { background: #332044; }
+.staff-workspace nav a[aria-current="page"] { background: #4f2478; font-weight: 700; text-decoration-thickness: .16em; }
+.staff-workspace textarea { font: inherit; max-width: 100%; padding: .4rem; border-radius: .35rem; resize: vertical; }
+button:disabled { cursor: default; opacity: .72; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0s !important; transition-duration: 0s !important; }
 }
