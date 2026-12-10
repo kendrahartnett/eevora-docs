@@ -2,15 +2,64 @@ import pg from "pg";
 import { hashLink } from "../../client-link";
 
 const pool = new pg.Pool({ connectionString:"postgresql://eevora_link_reader@127.0.0.1:55432/eevora_synthetic",max:2 });
-const headers = {"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'"};
+const headers = {"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; form-action 'self'"};
 const escape = (s: string) => s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+const validToken = /^[A-Za-z0-9_-]{43}$/;
+const fixture = "EEVORADOCS SYNTHETIC DOCUMENT\n";
 
-export async function GET(_request: Request, {params}: {params:Promise<{token:string}>}) {
+function page(body: string, status: number) {
+  return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document checklist</title><main>'+body+'</main></html>',{status,headers});
+}
+
+export async function GET(request: Request, {params}: {params:Promise<{token:string}>}) {
   const {token} = await params;
-  const rows = /^[A-Za-z0-9_-]{43}$/.test(token)
+  const rows = validToken.test(token)
     ? (await pool.query<{label:string;status:string}>("SELECT * FROM public.read_synthetic_checklist($1)",[hashLink(token)])).rows : [];
   const body = rows.length
     ? "<h1>Document checklist</h1><p>Synthetic workspace</p><ul>"+rows.map(r=>"<li>"+escape(r.label)+" · "+escape(r.status.replaceAll("_"," "))+"</li>").join("")+"</ul>"
     : "<h1>Checklist unavailable</h1><p>This link may be invalid, revoked, or expired.</p>";
-  return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document checklist</title><main>'+body+'</main></html>',{status:rows.length?200:404,headers});
+  if (!rows.length) return page(body,404);
+  const items = (await pool.query<{id:string;label:string}>("SELECT * FROM public.synthetic_submission_items($1)",[hashLink(token)])).rows;
+  const notice = new URL(request.url).searchParams.get("received") === "1" ? '<p role="status">Submission received. Staff review is pending.</p>' : "";
+  const form = items.length ? '<h2>Submit a synthetic document</h2><p>Use only the supplied test fixture. File contents are discarded.</p>' +
+    '<p><a download="eevora-synthetic.txt" href="data:text/plain,'+encodeURIComponent(fixture)+'">Download synthetic fixture</a></p>' +
+    '<form method="post" enctype="multipart/form-data"><p><label>Requested document <select name="item" required>'+
+    items.map(item=>'<option value="'+item.id+'">'+escape(item.label)+'</option>').join("")+
+    '</select></label></p><p><label>Synthetic file <input type="file" name="file" accept=".txt" required></label></p><button>Submit synthetic file</button></form>' : "";
+  return page(body+notice+form,200);
+}
+
+export async function POST(request: Request, {params}: {params:Promise<{token:string}>}) {
+  const {token} = await params;
+  const unavailable = () => page("<h1>Submission unavailable</h1><p>Return to the checklist to check the link and document status.</p>",404);
+  const origin = request.headers.get("origin");
+  // A form submitted under no-referrer can have an opaque Origin.
+  const sameOrigin = origin === new URL(request.url).origin ||
+    (origin === "null" && request.headers.get("sec-fetch-site") === "same-origin");
+  if (!validToken.test(token) || !sameOrigin) return unavailable();
+  const contentType = request.headers.get("content-type") ?? "";
+  const upload = request.body?.getReader();
+  if (!upload || !contentType.startsWith("multipart/form-data;")) return page("<h1>Choose the synthetic fixture</h1>",400);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const {done,value} = await upload.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 4096) { await upload.cancel(); return page("<h1>Synthetic submission is too large</h1>",413); }
+      chunks.push(value);
+    }
+    const form = await new Response(Buffer.concat(chunks),{headers:{"Content-Type":contentType}}).formData().catch(() => null);
+    if (!form) return page("<h1>Choose the supplied synthetic fixture</h1>",400);
+    const item = form.get("item");
+    const file = form.get("file");
+    if (typeof item !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(item) ||
+      !(file instanceof File) || file.size !== fixture.length || await file.text() !== fixture) {
+      return page("<h1>Choose the supplied synthetic fixture</h1><p>Other files are not accepted.</p>",400);
+    }
+    const result = await pool.query<{received:boolean}>("SELECT public.record_synthetic_submission($1,$2) AS received",[hashLink(token),item]);
+    if (!result.rows[0]?.received) return unavailable();
+  } finally { upload.releaseLock(); }
+  return new Response(null,{status:303,headers:{...headers,Location:`/client/${token}?received=1`}});
 }

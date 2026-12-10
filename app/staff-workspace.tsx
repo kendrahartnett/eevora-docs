@@ -264,7 +264,7 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
         {!data.items.some(i => i.status === "received") && <p>No documents awaiting review.</p>}
         <ul>{data.items.filter(i => i.status === "received").map(i => {
           const request = data.requests.find(r => r.id === i.request_id);
-          return <li key={i.id}><a href={`/?firm=${encodeURIComponent(firm!)}&view=requests#request-${i.request_id}`}>{i.label} · {request?.display_name} · {request?.tax_year}</a></li>;
+          return <li key={i.id}><a href={`/?firm=${encodeURIComponent(firm!)}&view=requests#request-${i.request_id}`}>{i.label} · {request?.display_name} · {request?.tax_year}</a> · Received</li>;
         })}</ul>
       </> : view === "engagements" ? <>
         <h1>Engagements</h1>

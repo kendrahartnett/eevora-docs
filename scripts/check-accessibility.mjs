@@ -81,6 +81,15 @@ try {
       await checklist.getByText("Synthetic W-2 · requested", { exact: true }).waitFor();
       assert.ok(await checklist.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Guest checklist reflow");
       assert.equal((await new AxeBuilder({ page: checklist }).analyze()).violations.length, 0);
+      await checklist.getByLabel("Synthetic file").setInputFiles({
+        name: "test.txt", mimeType: "text/plain", buffer: Buffer.from("EEVORADOCS SYNTHETIC DOCUMENT\n"),
+      });
+      const submission = checklist.waitForResponse(result => result.request().method() === "POST");
+      await checklist.getByRole("button", { name: "Submit synthetic file" }).click();
+      const receipt = await submission;
+      assert.equal(receipt.status(), 303, receipt.status() === 303 ? undefined : await receipt.text());
+      await checklist.getByRole("status").filter({hasText:"Submission received"}).waitFor();
+      await checklist.getByText("Synthetic W-2 · received", { exact: true }).waitFor();
       const revoked = page.waitForResponse(response => response.request().method() === "POST" && response.url().startsWith(origin + "/?"));
       await request.getByRole("button", { name: "Revoke checklist links" }).click();
       assert.equal((await revoked).status(), 200);
@@ -89,10 +98,8 @@ try {
     } finally {
       await guest.close();
     }
-    await request.getByLabel("Receipt method").fill("Synthetic in-person handoff");
-    await request.getByRole("button", { name: "Record receipt" }).click();
-    await request.getByRole("button", { name: "Accept document" }).waitFor();
     await page.goto(route("review"));
+    await page.getByRole("listitem").filter({ hasText: `Synthetic W-2 · ${client} · 2026 · Received` }).waitFor();
     await page.getByRole("link", { name: `Synthetic W-2 · ${client} · 2026` }).click();
     await request.getByRole("button", { name: "Accept document" }).click();
     await request.getByText("Synthetic W-2 · Accepted", { exact: true }).waitFor();
