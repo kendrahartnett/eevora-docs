@@ -39,6 +39,10 @@ try {
   await db.query("GRANT SELECT, INSERT ON request_templates, request_template_versions, client_operation_events TO eevora_demo");
   await db.query("GRANT SELECT, INSERT, UPDATE ON synthetic_mail, synthetic_mail_settings TO eevora_demo");
   await db.query("GRANT SELECT, INSERT ON synthetic_email_templates, synthetic_delivery_events TO eevora_demo");
+  await db.query("GRANT SELECT, INSERT, UPDATE ON annual_campaigns TO eevora_demo");
+  await db.query("GRANT SELECT, INSERT ON annual_campaign_runs, annual_campaign_recipients TO eevora_demo");
+  await db.query("GRANT SELECT, INSERT ON synthetic_client_links TO eevora_demo");
+  await db.query("GRANT UPDATE (revoked) ON synthetic_client_links TO eevora_demo");
   await db.query("GRANT UPDATE (name) ON request_templates TO eevora_demo");
   await db.query("GRANT SELECT, INSERT, DELETE ON sessions TO eevora_demo");
   await db.query("COMMIT");

@@ -5,6 +5,8 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { changeItemStatus, issueRequest } from "../app/checklist.ts";
 import { routineReminderEligible } from "../app/checklist.ts";
 import { runMailCommand } from "../app/synthetic-mail.ts";
+import { runDueCampaigns } from "../app/campaigns.ts";
+import { createSyntheticLink, hashLink } from "../app/client-link.ts";
 import { createDraftRequest, publishTemplate } from "../app/request-templates.ts";
 import { saveClient, setClientLifecycle, setReminderPause } from "../app/client-operations.ts";
 
@@ -101,6 +103,33 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     const [firm,actor] = firms[0];
     const command = (action, id = "", options = {}) => runMailCommand(tx, firm, actor, action, id, {now:new Date("2099-12-09T16:00:00Z"), ...options});
     assert.equal(await saveClient(tx, firm, {id:ids[0][0],name:"Synthetic email client",relationship:"current",email:"demo@example.invalid",allowed:true}),true);
+    const token = await createSyntheticLink(tx,firm,ids[0][2]);
+    assert.ok(token);
+    assert.equal(await createSyntheticLink(tx,firm,ids[1][2]),null);
+    await db.query("SET LOCAL ROLE eevora_link_reader");
+    assert.ok((await db.query("SELECT * FROM read_synthetic_checklist($1)",[hashLink(token)])).rowCount > 0);
+    assert.equal((await db.query("SELECT * FROM read_synthetic_checklist($1)",[hashLink("unrelated")])).rowCount,0);
+    await db.query("SET LOCAL ROLE eevora_demo");
+    await db.query("UPDATE synthetic_client_links SET revoked=true WHERE token_hash=$1",[hashLink(token)]);
+    await db.query("SET LOCAL ROLE eevora_link_reader");
+    assert.equal((await db.query("SELECT * FROM read_synthetic_checklist($1)",[hashLink(token)])).rowCount,0);
+    await db.query("SET LOCAL ROLE eevora_demo");
+    const expired = await createSyntheticLink(tx,firm,ids[0][2]);
+    await db.query("RESET ROLE");
+    await db.query("UPDATE synthetic_client_links SET expires_at=now()-interval '1 second' WHERE token_hash=$1",[hashLink(expired)]);
+    await db.query("SET LOCAL ROLE eevora_link_reader");
+    assert.equal((await db.query("SELECT * FROM read_synthetic_checklist($1)",[hashLink(expired)])).rowCount,0);
+    await db.query("SET LOCAL ROLE eevora_demo");
+    await db.query("UPDATE clients SET annual_outreach_allowed=true WHERE id=$1",[ids[0][0]]);
+    for (const state of ["scheduled","scheduled","paused"]) {
+      await db.query("INSERT INTO annual_campaigns(firm_id,season,segment,subject,body,due_at,state,approved_by) VALUES ($1,9998,'current','Synthetic','$test',now(),$2,$3)",[firm,state,actor]);
+    }
+    assert.equal(await runDueCampaigns(tx,firm),2);
+    assert.equal(await runDueCampaigns(tx,firm),0);
+    assert.deepEqual((await db.query("SELECT simulated FROM annual_campaign_runs ORDER BY simulated")).rows,[{simulated:0},{simulated:1}]);
+    await scope(firms[1]);
+    assert.equal((await db.query("SELECT * FROM annual_campaign_runs")).rowCount,0);
+    await scope(firms[0]);
     assert.equal(await command("automatic"),false);
     assert.equal(await setReminderPause(tx, firm, "request", ids[0][2], false),true);
     await command("plan");
