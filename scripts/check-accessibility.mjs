@@ -35,6 +35,7 @@ try {
     const route = view => origin + "/?firm=demo-northline&view=" + view;
     await page.goto(route("clients"));
     await page.getByLabel("Display name").fill(client);
+    await page.getByRole("textbox", { name: "Contact email" }).fill(`${randomUUID()}@example.invalid`);
     await page.getByRole("button", { name: "Add client" }).click();
     await page.getByText(client + " · active", { exact: true }).waitFor();
     await page.getByRole("searchbox", { name: "Search clients" }).fill(client);
@@ -60,6 +61,27 @@ try {
     await request.getByRole("button", { name: "Add checklist item" }).click();
     await request.getByRole("button", { name: "Issue request locally" }).click();
     await request.getByText("issued · Email off", { exact: true }).waitFor();
+    await request.getByRole("button", { name: "Create 30-minute synthetic checklist link" }).click();
+    const href = await request.getByRole("link", { name: "Open synthetic checklist" }).getAttribute("href");
+    assert.ok(href);
+    const guest = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+      const checklist = await guest.newPage();
+      const response = await checklist.goto(new URL(href, origin).href);
+      assert.equal(response.status(), 200);
+      assert.equal(response.headers()["cache-control"], "no-store");
+      assert.equal(response.headers()["referrer-policy"], "no-referrer");
+      await checklist.getByRole("heading", { name: "Document checklist" }).waitFor();
+      await checklist.getByText("Synthetic W-2 · requested", { exact: true }).waitFor();
+      assert.equal((await new AxeBuilder({ page: checklist }).analyze()).violations.length, 0);
+      const revoked = page.waitForResponse(response => response.request().method() === "POST" && response.url().startsWith(origin + "/?"));
+      await request.getByRole("button", { name: "Revoke checklist links" }).click();
+      assert.equal((await revoked).status(), 200);
+      assert.equal((await checklist.reload()).status(), 404);
+      await checklist.getByRole("heading", { name: "Checklist unavailable" }).waitFor();
+    } finally {
+      await guest.close();
+    }
     await request.getByLabel("Receipt method").fill("Synthetic in-person handoff");
     await request.getByRole("button", { name: "Record receipt" }).click();
     await request.getByRole("button", { name: "Accept document" }).waitFor();
@@ -69,8 +91,9 @@ try {
     await request.getByText("Synthetic W-2 · Accepted", { exact: true }).waitFor();
     await page.goto(route("review"));
     assert.equal(await page.getByRole("link", { name: `Synthetic W-2 · ${client} · 2026` }).count(), 0);
-    for (const view of ["clients", "engagements", "requests", "review", "overview"]) {
+    for (const view of ["clients", "engagements", "requests", "review", "overview", "mail", "campaigns", "reports"]) {
       await page.goto(route(view));
+      await page.waitForFunction(() => !!document.documentElement.dataset.appearance);
       for (const theme of ["dark", "light"]) {
         await page.getByRole("combobox", { name: "Appearance" }).selectOption(theme);
         await page.waitForFunction(value => document.documentElement.dataset.appearance === value, theme);
