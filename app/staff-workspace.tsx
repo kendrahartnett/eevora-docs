@@ -7,6 +7,7 @@ import { demoAccounts } from "./local-db";
 import { Appearance } from "./appearance";
 import { saveClient, setClientLifecycle, setReminderPause } from "./client-operations";
 import { createDraftRequest, publishTemplate } from "./request-templates";
+import { runMailCommand } from "./synthetic-mail";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getLocalDb } from "./local-db";
@@ -30,6 +31,11 @@ async function createRecord(firm: string, form: FormData) {
   const value = (key: string) => String(form.get(key) ?? "").trim();
   const kind = value("kind");
   const saved = await withStaffFirm(subject, firm, async tx => {
+    if (kind === "mail") {
+      const command = value("command");
+      return (command !== "approve" || uuid.test(value("message"))) &&
+        runMailCommand(tx, firm, subject, command, value("message"), {subject:value("subject"),body:value("body")});
+    }
     if (kind === "client" || kind === "edit-client") {
       if (kind === "edit-client" && !uuid.test(value("client"))) return false;
       if (kind === "client" && value("confirmDuplicate") !== "on") {
@@ -101,6 +107,13 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
   const firm = selectedFirm ?? available[0]?.id;
   const save = createRecord.bind(null, firm ?? "");
   const data = firm && await withStaffFirm(subject, firm, async tx => ({
+    mail: view === "mail" ? (await tx.execute<{id:string;state:string;label:string}>(sql`
+      select m.id,m.state,i.label from synthetic_mail m join request_items i
+        on (m.firm_id,m.item_id)=(i.firm_id,i.id) where m.firm_id=${firm} order by m.due_at desc,m.id`)).rows : [],
+    mailSettings: view === "mail" ? (await tx.execute<{mode:string;paused:boolean;role:string}>(sql`
+      select coalesce(s.mode,'review') as mode,coalesce(s.paused,false) as paused,m.role
+      from memberships m left join synthetic_mail_settings s on s.firm_id=m.firm_id
+      where m.firm_id=${firm} and m.user_id=${subject} and m.active`)).rows[0] : null,
     clients: (await tx.execute<{ id: string; display_name: string; status: string; relationship: string; contact_email: string | null; contact_allowed: boolean; reminders_paused: boolean }>(
       sql`select id, display_name, status, relationship, contact_email, contact_allowed, reminders_paused from clients where firm_id=${firm} order by display_name,id`)).rows,
     engagements: (await tx.execute<{ id: string; client_id: string; display_name: string; tax_year: number; service_type: string; status: string }>(
@@ -126,7 +139,7 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
       sql`select id,request_id,label,status,version from request_items where firm_id=${firm} order by label,id`)).rows : [],
   }));
   if (!data) return <main><h1>Workspace access unavailable</h1><p>Your test account needs an active firm membership.</p><a href="/auth/logout">Sign out</a></main>;
-  const current = ["engagements","requests","overview","review"].includes(view ?? "") ? view : "clients";
+  const current = ["engagements","requests","overview","review","mail"].includes(view ?? "") ? view : "clients";
   const client = typeof clientId === "string" ? data.clients.find(row => row.id === clientId) : undefined;
   const search = typeof query === "string" ? query.trim().slice(0, 120) : "";
   const directory = data.clients.filter(row => !search || [row.display_name, row.contact_email].some(value => value?.toLowerCase().includes(search.toLowerCase())));
@@ -135,11 +148,37 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
       <label>Firm<select name="firm" defaultValue={firm}>{available.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
       <button>Switch firm</button>
     </form><nav aria-label="Staff workspace">
-      {([["overview","Overview"],["clients", "Clients"], ["engagements", "Engagements"], ["requests", "Document requests"],["review","Verification queue"]] as const).map(([key, label]) =>
+      {([["overview","Overview"],["clients", "Clients"], ["engagements", "Engagements"], ["requests", "Document requests"],["review","Verification queue"],["mail","Email queue"]] as const).map(([key, label]) =>
         <a key={key} href={`/?firm=${encodeURIComponent(firm!)}&view=${key}`} aria-current={current === key ? "page" : undefined}>{label}</a>)}
     </nav></aside>
     <main id="workspace-content" tabIndex={-1}>
-      {view === "overview" ? <>
+      {view === "mail" && data.mailSettings ? <>
+        <h1>Email queue</h1>
+        <p>Simulation only. Live email is off.</p>
+        <p>Mode: {data.mailSettings.mode} · {data.mailSettings.paused ? "Paused" : "Unpaused"}</p>
+        <form action={save}><input type="hidden" name="kind" value="mail" />
+          <button name="command" value="plan" disabled={data.mailSettings.paused}>Plan synthetic reminders</button>
+          {data.mailSettings.role !== "staff" && <>
+            <button name="command" value="dispatch" disabled={data.mailSettings.paused}>Simulate dispatch</button>
+            <button name="command" value={data.mailSettings.paused ? "resume" : "pause"}>{data.mailSettings.paused ? "Resume" : "Pause"} queue</button>
+            {data.mailSettings.mode === "automatic" && <button name="command" value="review">Switch to Review</button>}
+            {data.mailSettings.role === "owner" && data.mailSettings.mode === "review" && <button name="command" value="automatic">Enable Automatic simulation</button>}
+          </>}
+        </form>
+        {!data.mail.length && <p>No synthetic reminders queued.</p>}
+        {data.mailSettings.role !== "staff" && <form action={save}>
+          <input type="hidden" name="kind" value="mail" />
+          <label>Template subject<input name="subject" required maxLength={120} /></label>
+          <label>Template body<textarea name="body" required maxLength={2000} /></label>
+          <button name="command" value="publish">Publish template version</button>
+        </form>}
+        <ul>{data.mail.map(message => <li key={message.id}>{message.label} · {message.state}
+          {message.state === "draft" && data.mailSettings?.role !== "staff" && <form action={save}>
+            <input type="hidden" name="kind" value="mail" /><input type="hidden" name="message" value={message.id} />
+            <button name="command" value="approve">Approve draft</button>
+          </form>}
+        </li>)}</ul>
+      </> : view === "overview" ? <>
         <h1>Overview</h1>
         <ul>
           <li>Active clients · {data.clients.filter(c => c.status === "active").length}</li>
