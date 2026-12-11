@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { withStaffFirm } from "../staff-db";
 import { staffSubject } from "../staff-subject";
+import { hostedPreview, syntheticGovernanceEnabled } from "../preview-config";
 
 const privateHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
@@ -10,8 +11,8 @@ export async function POST(request: Request) {
   const action = url.searchParams.get("action");
   const unavailable = () => new Response("Operation unavailable.", { status: 404, headers: privateHeaders });
 
-  if (process.env.NODE_ENV !== "development" || process.env.EEVORA_AUTH_MODE !== "demo" ||
-    request.headers.get("origin") !== `${url.protocol}//${request.headers.get("host")}` ||
+  const expectedOrigin = hostedPreview() ? process.env.APP_BASE_URL : `${url.protocol}//${request.headers.get("host")}`;
+  if (!syntheticGovernanceEnabled() || !expectedOrigin || request.headers.get("origin") !== expectedOrigin ||
     !firm || !["export", "purge"].includes(action ?? "")) {
     return unavailable();
   }

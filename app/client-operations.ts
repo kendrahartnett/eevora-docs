@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { hostedPreview } from "./preview-config.ts";
 import type { withStaffFirm } from "./staff-db";
 
 type Transaction = Parameters<Parameters<typeof withStaffFirm>[2]>[0];
@@ -13,6 +14,7 @@ export async function saveClient(tx: Transaction, firm: string, input: {
   const { id, name, relationship, email, allowed } = input;
   if (!name || name.length > 120 || !["current", "previous", "prospective"].includes(relationship)) return false;
   if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return false;
+  if (hostedPreview() && email && !email.endsWith("@example.invalid")) return false;
   if (id) {
     const result = await tx.execute(sql`UPDATE clients SET display_name=${name},relationship=${relationship},
       contact_email=${email || null},contact_allowed=${!!email && allowed},synthetic_contact_verified=${email.endsWith("@example.invalid")},updated_at=now()

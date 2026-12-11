@@ -124,7 +124,7 @@ try {
     await page.getByRole("listitem").filter({ hasText: `Synthetic W-2 · ${client} · 2026 · Received` }).waitFor();
     await page.getByRole("link", { name: `Synthetic W-2 · ${client} · 2026` }).click();
     await request.getByRole("button", { name: "Accept document" }).click();
-    await request.getByText("Synthetic W-2 · Accepted", { exact: true }).waitFor();
+    await request.getByRole("listitem").filter({ hasText: /^Synthetic W-2\s+· Accepted/ }).waitFor();
     await page.goto(route("review"));
     assert.equal(await page.getByRole("link", { name: `Synthetic W-2 · ${client} · 2026` }).count(), 0);
     for (const view of ["clients", "engagements", "requests", "review", "overview", "mail", "campaigns", "reports"]) {

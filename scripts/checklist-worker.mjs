@@ -1,8 +1,11 @@
 import { PgBoss } from "pg-boss";
 import pg from "pg";
+import { previewDatabaseUrl } from "../app/preview-config.ts";
 
 const queue = "synthetic-checklist-recalculation";
-const connectionString = "postgresql://eevora_worker@127.0.0.1:55432/eevora_synthetic";
+const connectionString = process.env.EEVORA_CHECKLIST_DATABASE_URL
+  ? previewDatabaseUrl(process.env.EEVORA_CHECKLIST_DATABASE_URL, "eevora_worker", false)
+  : "postgresql://eevora_worker@127.0.0.1:55432/eevora_synthetic";
 
 export async function startChecklistWorker() {
   const pool = new pg.Pool({ connectionString });

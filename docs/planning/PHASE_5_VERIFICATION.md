@@ -27,4 +27,11 @@ The local demo Reports screen lets active firm owners download a versioned JSON 
 
 The local retention control removes only checklist links that expired at least 24 hours ago. This cutoff is for the synthetic exercise. The database preserves active links, recently expired links, and request history. Repeated runs safely return zero when there are no eligible links. Pooled PostgreSQL tests cover both firms, non-owner and inactive membership denials, the cutoff boundary, repeated runs, and audit counts.
 
-Production provider callbacks, real-client identity verification and submission, production retention, deletion, exports and backups, qualified security and legal review, and an approved pilot remain open. The [synthetic link incident exercise](SYNTHETIC_INCIDENT_EXERCISE.md) covers local containment. Spoken screen-reader verification remains open.
+## Hosted synthetic preview
+
+- Auth0 MFA landed directly on Northline Accounting's redesigned Overview on Vercel.
+- The Northline Owner downloaded a versioned JSON export containing the expected synthetic fixture. The export identified Northline and excluded contact emails and checklist token hashes.
+- The owner confirmed that Windows Narrator announced “Checklist link ready.” This verifies the spoken link-creation confirmation.
+- On December 11, 2026 at 10:07:11 a.m. Central, Vercel recorded the scheduled synthetic mail cycle returning HTTP 200 on deployment `dpl_87A2Xsfg5AEw3qGyX2Tw1EPECMdo`. The invocation identified itself as `vercel-cron/1.0`. This verifies the scheduled invocation, with delivery simulation only.
+
+Production provider callbacks, real-client identity verification and submission, production retention, deletion, exports and backups, qualified security and legal review, and an approved pilot remain open. The [synthetic link incident exercise](SYNTHETIC_INCIDENT_EXERCISE.md) covers local containment.

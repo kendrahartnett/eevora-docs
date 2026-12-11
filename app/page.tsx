@@ -4,6 +4,7 @@ import { demoAccounts, getLocalDb } from "./local-db";
 import { getDemoOverview } from "./overview-model";
 import Overview from "./overview";
 import { StaffWorkspace } from "./staff-workspace";
+import { SignInShell } from "./sign-in-shell";
 
 const cookieName = "eevora-local-demo";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ async function signIn(form: FormData) {
   const token = await (await getLocalDb()).signIn(account.id);
   if (!token) redirect("/");
   (await cookies()).set(cookieName, token, { httpOnly: true, sameSite: "strict", path: "/", maxAge: 3600 });
-  redirect("/?firm=" + account.firmId);
+  redirect("/?firm=" + account.firmId + "&view=overview");
 }
 
 async function signOut() {
@@ -31,8 +32,8 @@ async function signOut() {
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ firm?: string | string[]; view?: string; signIn?: string; q?: string; client?: string; duplicate?: string; purged?: string }> }) {
   if (process.env.EEVORA_AUTH_MODE === "auth0") {
-    const { view, signIn, firm, q, client, duplicate } = await searchParams;
-    return <StaffWorkspace view={view} selectedFirm={typeof firm === "string" ? firm : undefined} callbackFailed={signIn === "callback_failed"} query={q} clientId={client} duplicate={duplicate === "1"} />;
+    const { view, signIn, firm, q, client, duplicate, purged } = await searchParams;
+    return <StaffWorkspace view={view} selectedFirm={typeof firm === "string" ? firm : undefined} callbackFailed={signIn === "callback_failed"} query={q} clientId={client} duplicate={duplicate === "1"} purged={purged} />;
   }
   if (process.env.NODE_ENV !== "development") {
     return <div className="workspace demo-login"><main><h1>EevoraDocs</h1><p>Synthetic sign-in runs in local development.</p></main></div>;
@@ -41,17 +42,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const { firm } = await searchParams;
   const selected = token && typeof firm === "string" ? await (await getLocalDb()).getFirm(token, firm) : null;
   const { view, q, client, duplicate, purged } = await searchParams;
-  if (selected && view && process.env.EEVORA_AUTH_MODE === "demo") return <StaffWorkspace view={view} selectedFirm={selected.id} query={q} clientId={client} duplicate={duplicate === "1"} purged={purged} />;
+  if (selected && process.env.EEVORA_AUTH_MODE === "demo") return <StaffWorkspace view={view} selectedFirm={selected.id} query={q} clientId={client} duplicate={duplicate === "1"} purged={purged} demoSignOut={signOut} />;
   if (selected) return <>
     <Overview firmName={selected.name} firmId={selected.id} overview={getDemoOverview(selected.id)} />
     <form action={signOut} className="demo-signout"><button>Sign out</button></form>
   </>;
 
-  return <div className="workspace demo-login"><main>
-    <h1>Welcome to EevoraDocs</h1>
-    <p>{token && firm ? "This demo account does not have access to that workspace." : "Choose a synthetic account to explore a local workspace."}</p>
+  return <SignInShell title="Welcome to EevoraDocs" description={token && firm ? "This demo account does not have access to that workspace." : "Choose a synthetic account to explore a local workspace."}>
     <form action={signIn}>{demoAccounts.map(account =>
       <button key={account.id} name="account" value={account.id}>{account.firmName}</button>
     )}</form>
-  </main></div>;
+  </SignInShell>;
 }
