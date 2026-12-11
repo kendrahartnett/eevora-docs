@@ -14,6 +14,10 @@ import { createSyntheticLink } from "./client-link";
 import { CampaignLinkForm } from "./campaign-link-form";
 import { redirect } from "next/navigation";
 import { staffSubject } from "./staff-subject";
+import { SignInShell } from "./sign-in-shell";
+import { BrandMark } from "./brand-art";
+import { hostedPreview, syntheticGovernanceEnabled } from "./preview-config";
+import { runSyntheticMailCycle } from "./synthetic-mail-cycle";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -61,6 +65,11 @@ async function createRecord(firm: string, form: FormData) {
     }
     if (kind === "mail") {
       const command = value("command");
+      if (command === "cycle" && hostedPreview()) {
+        const ownerOrAdmin = await tx.execute(sql`SELECT 1 FROM memberships WHERE firm_id=${firm} AND user_id=${subject}
+          AND active AND role IN ('admin','owner')`);
+        return !!ownerOrAdmin.rows.length && runSyntheticMailCycle(tx, firm, subject);
+      }
       return (command !== "approve" || uuid.test(value("message"))) &&
         runMailCommand(tx, firm, subject, command, value("message"), {subject:value("subject"),body:value("body")});
     }
@@ -117,17 +126,16 @@ async function createRecord(firm: string, form: FormData) {
   revalidatePath("/");
 }
 
-export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query, clientId, duplicate, purged }: {
-  view?: string; callbackFailed?: boolean; selectedFirm?: string; query?: string; clientId?: string; duplicate?: boolean; purged?: string;
+export async function StaffWorkspace({ view = "overview", callbackFailed, selectedFirm, query, clientId, duplicate, purged, demoSignOut }: {
+  view?: string; callbackFailed?: boolean; selectedFirm?: string; query?: string; clientId?: string; duplicate?: boolean; purged?: string; demoSignOut?: () => Promise<void>;
 }) {
   const session = await staffAuth()?.getSession();
   const subject = await staffSubject(selectedFirm);
-  if (!subject) return <div className="workspace demo-login"><main>
-    <h1>{session ? "MFA confirmation required" : "EevoraDocs staff sign-in"}</h1>
-    <p>{session ? "Auth0 returned a session without the required MFA confirmation. Workspace access is blocked." : "Sign in with your test account and complete multi-factor authentication."}</p>
+  if (!subject) return <SignInShell title={session ? "MFA confirmation required" : "Welcome back"}
+    description={session ? "Sign out and sign in again to complete multi-factor authentication." : "Sign in to manage your firm’s clients, document requests, and reviews."}>
     {callbackFailed && <p role="alert">Sign-in could not finish. Start a fresh sign-in and keep the same tab open until you return to EevoraDocs.</p>}
-    {session ? <a href="/auth/logout">Sign out</a> : <a href="/auth/login">Sign in with Auth0</a>}
-  </main></div>;
+    {session ? <a className="primary-action" href="/auth/logout">Sign out</a> : <a className="primary-action" href="/auth/login">Sign in to EevoraDocs</a>}
+  </SignInShell>;
   const candidates = [...new Set([process.env.EEVORA_STAFF_TEST_FIRM, ...demoAccounts.map(account => account.firmId)].filter((id): id is string => !!id))];
   const available = (await Promise.all(candidates.map(id => withStaffFirm(subject, id, async tx =>
     (await tx.execute<{ id: string; name: string }>(sql`select id,name from firms where id=${id}`)).rows[0] ?? null
@@ -135,7 +143,7 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
   const firm = selectedFirm ?? available[0]?.id;
   const save = createRecord.bind(null, firm ?? "");
   const data = firm && await withStaffFirm(subject, firm, async tx => ({
-    governance: view === "reports" && process.env.NODE_ENV === "development" && process.env.EEVORA_AUTH_MODE === "demo" &&
+    governance: view === "reports" && syntheticGovernanceEnabled() &&
       (await tx.execute<{ allowed: boolean }>(sql`SELECT public.is_synthetic_firm_owner(${firm}) AS allowed`)).rows[0]?.allowed,
     campaigns: view === "campaigns" ? await Promise.all((await tx.execute<{id:string;season:number;segment:CampaignSegment;subject:string;body:string;state:string;due_at:string;eligible:number|null;simulated:number|null}>(sql`
       SELECT c.*,r.eligible,r.simulated FROM annual_campaigns c LEFT JOIN annual_campaign_runs r ON (r.firm_id,r.campaign_id)=(c.firm_id,c.id)
@@ -176,19 +184,24 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
       and user_id=${subject} and active and role in ('owner','admin')`)).rows.length),
     items: ["requests","overview","review"].includes(view ?? "") || clientId ? (await tx.execute<{ id: string; request_id: string; label: string; status: ItemStatus; version: number }>(
       sql`select id,request_id,label,status,version from request_items where firm_id=${firm} order by label,id`)).rows : [],
+    overview: view === "overview" ? (await tx.execute<{ drafts: number; upcoming: string | null }>(sql`SELECT
+      (SELECT count(*)::int FROM synthetic_mail WHERE firm_id=${firm} AND state='draft') AS drafts,
+      (SELECT min(due_at) FROM annual_campaigns WHERE firm_id=${firm} AND state='scheduled') AS upcoming`)).rows[0] : null,
   }));
   if (!data) return <main><h1>Workspace access unavailable</h1><p>Your test account needs an active firm membership.</p><a href="/auth/logout">Sign out</a></main>;
   const current = ["engagements","requests","overview","review","mail","campaigns","reports"].includes(view ?? "") ? view : "clients";
   const client = typeof clientId === "string" ? data.clients.find(row => row.id === clientId) : undefined;
   const search = typeof query === "string" ? query.trim().slice(0, 120) : "";
   const directory = data.clients.filter(row => !search || [row.display_name, row.contact_email].some(value => value?.toLowerCase().includes(search.toLowerCase())));
-  return <div className="workspace staff-workspace"><a className="skip-link" href="#workspace-content">Skip to content</a><header><strong>EevoraDocs</strong><small>Test workspace · Email off</small><Appearance /><a href="/auth/logout">Sign out</a></header>
+  const workspaceUrl = (target: string) => `/?firm=${encodeURIComponent(firm!)}&view=${target}`;
+  const awaitingReview = data.items.filter(item => item.status === "received").length;
+  return <div className="workspace staff-workspace"><a className="skip-link" href="#workspace-content">Skip to content</a><header><a className="workspace-brand" href={workspaceUrl("overview")}><BrandMark />EevoraDocs</a><small>Test workspace · Email off</small><Appearance />{demoSignOut ? <form className="header-signout" action={demoSignOut}><button>Sign out</button></form> : <a href="/auth/logout">Sign out</a>}</header>
     <aside><form method="get"><input type="hidden" name="view" value={current} />
       <label>Firm<select name="firm" defaultValue={firm}>{available.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
       <button>Switch firm</button>
     </form><nav aria-label="Staff workspace">
       {([["overview","Overview"],["clients", "Clients"], ["engagements", "Engagements"], ["requests", "Document requests"],["review","Verification queue"],["mail","Email queue"],["campaigns","Annual campaigns"],["reports","Reports"]] as const).map(([key, label]) =>
-        <a key={key} href={`/?firm=${encodeURIComponent(firm!)}&view=${key}`} aria-current={current === key ? "page" : undefined}>{label}</a>)}
+        <a key={key} href={workspaceUrl(key)} aria-current={current === key ? "page" : undefined}>{label}</a>)}
     </nav></aside>
     <main id="workspace-content" tabIndex={-1}>
       {view === "campaigns" ? <>
@@ -231,6 +244,10 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
       </> : view === "mail" && data.mailSettings ? <>
         <h1>Email queue</h1>
         <p>Simulation only. Live email is off.</p>
+        {hostedPreview() && data.mailSettings.role !== "staff" && <form action={save}>
+          <input type="hidden" name="kind" value="mail" />
+          <button name="command" value="cycle">Run synthetic mail and campaigns</button>
+        </form>}
         <p>Mode: {data.mailSettings.mode} · {data.mailSettings.paused ? "Paused" : "Unpaused"}</p>
         <form action={save}><input type="hidden" name="kind" value="mail" />
           <button name="command" value="plan" disabled={data.mailSettings.paused}>Plan synthetic reminders</button>
@@ -254,14 +271,33 @@ export async function StaffWorkspace({ view, callbackFailed, selectedFirm, query
             <button name="command" value="approve">Approve draft</button>
           </form>}
         </li>)}</ul>
-      </> : view === "overview" ? <>
-        <h1>Overview</h1>
-        <ul>
-          <li>Active clients · {data.clients.filter(c => c.status === "active").length}</li>
-          <li>Needs client action · {data.items.filter(i => i.status === "requested" || i.status === "needs_replacement").length}</li>
-          <li>Awaiting staff review · {data.items.filter(i => i.status === "received").length}</li>
-        </ul>
-      </> : view === "review" ? <>
+      </> : view === "overview" && data.overview ? <div className="overview-dashboard">
+        <div className="overview-heading">
+          <div><p className="firm-name">{available.find(option => option.id === firm)?.name}</p><h1>Overview</h1></div>
+          <a className="primary-action" href={workspaceUrl("requests")}>Create request</a>
+        </div>
+        <dl className="dashboard-metrics">
+          <div><dt>Active clients</dt><dd>{data.clients.filter(c => c.status === "active").length}</dd></div>
+          <div><dt>Needs client action</dt><dd>{data.items.filter(i => i.status === "requested" || i.status === "needs_replacement").length}</dd></div>
+          <div><dt>Awaiting staff review</dt><dd>{awaitingReview}</dd></div>
+        </dl>
+        <div className="dashboard-panel">
+          <section aria-labelledby="attention-title">
+            <h2 id="attention-title">Needs your attention</h2>
+            <ul className="dashboard-queue">
+              <li><div><strong>{awaitingReview ? `${awaitingReview} awaiting staff review` : "No receipts awaiting review"}</strong>
+                <p>Review received documents before accepting them.</p></div><a href={workspaceUrl("review")}>Review receipts</a></li>
+              <li><div><strong>{data.overview.drafts ? `${data.overview.drafts} email drafts` : "No email drafts"}</strong>
+                <p>Open the queue to see reminders and approvals.</p></div><a href={workspaceUrl("mail")}>Open email queue</a></li>
+            </ul>
+          </section>
+          <section aria-labelledby="outreach-title">
+            <h2 id="outreach-title">Annual outreach</h2>
+            <p>{data.overview.upcoming ? <>Next campaign <time dateTime={new Date(data.overview.upcoming).toISOString()}>{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(data.overview.upcoming))} UTC</time></> : "No campaign scheduled."}</p>
+            <a href={workspaceUrl("campaigns")}>View campaigns</a>
+          </section>
+        </div>
+      </div> : view === "review" ? <>
         <h1>Verification queue</h1>
         {!data.items.some(i => i.status === "received") && <p>No documents awaiting review.</p>}
         <ul>{data.items.filter(i => i.status === "received").map(i => {

@@ -62,3 +62,98 @@ li { padding: .7rem 0; border-top: 1px solid var(--line); }
   .metrics { grid-template-columns: repeat(2, 1fr); }
   .columns { grid-template-columns: 1fr; }
 }
+
+/* Violet Continuity */
+.sign-in-shell {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: clamp(1rem, 5vw, 4rem);
+  background: #0e0b16;
+  color: #faf6ff;
+}
+.sign-in-card {
+  width: min(100%, 31rem);
+  padding: 0 clamp(1.25rem, 5vw, 3rem) 3rem;
+  overflow: hidden;
+  text-align: center;
+  background: #171322;
+  border: 1px solid #4c3e5f;
+  border-radius: 1.25rem;
+  box-shadow: 0 24px 70px #06040999;
+}
+.sign-in-brand {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  gap: .6rem;
+  padding-block: 2.75rem 1.8rem;
+  font-weight: 650;
+  letter-spacing: .08em;
+  color: #e2c3ff;
+}
+.sign-in-brand > svg { width: 4.7rem; filter: drop-shadow(0 6px 20px #893bef66); }
+.wave-field { position: absolute; inset: 1rem -3rem 0; z-index: -1; opacity: .58; pointer-events: none; }
+.wave-field svg { width: 100%; height: 100%; }
+.sign-in-card h1 { font-size: clamp(1.85rem, 6vw, 2.65rem); letter-spacing: -.045em; }
+.sign-in-card p { color: #cbbcd9; max-width: 32ch; margin: .85rem auto 0; }
+.sign-in-actions { margin-top: 1.65rem; display: grid; gap: 1rem; }
+.sign-in-actions form { display: grid; gap: .65rem; }
+.sign-in-actions button { min-height: 44px; }
+.primary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: .65rem 1.15rem;
+  border: 1px solid #ae78f1;
+  border-radius: .65rem;
+  box-shadow: 0 4px 16px #6319b536;
+  background: #7130c5;
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+.workspace main .primary-action { color: #fff; }
+.primary-action:hover { background: #5f249f; box-shadow: 0 5px 20px #6319b55c; }
+.workspace-brand { display: inline-flex; align-items: center; gap: .55rem; font-size: 1.18rem; letter-spacing: -.035em; }
+.workspace-brand svg { width: 1.8rem; height: 2rem; }
+.staff-workspace .header-signout { margin: 0; }
+.staff-workspace nav a { min-height: 44px; display: flex; align-items: center; text-decoration: none; }
+.staff-workspace nav a:hover, .staff-workspace nav a[aria-current="page"] { text-decoration: underline; }
+.workspace.staff-workspace { --panel: #191423; }
+[data-appearance="light"] .workspace.staff-workspace { --panel: #fffafd; }
+@media (prefers-color-scheme: light) {
+  [data-appearance="system"] .workspace.staff-workspace { --panel: #fffafd; }
+}
+.overview-dashboard { max-width: 78rem; margin-inline: auto; display: grid; gap: clamp(1rem, 3vw, 1.8rem); }
+.overview-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem; }
+.overview-heading h1 { letter-spacing: -.045em; }
+.firm-name { margin: 0 0 .45rem; font-size: .9rem; font-weight: 650; }
+.dashboard-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; margin: 0; }
+.dashboard-metrics > div { padding: clamp(.75rem, 2vw, 1.35rem); background: var(--panel); border: 1px solid var(--line); border-radius: .8rem; display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.dashboard-metrics dt { font-size: .88rem; }
+.dashboard-metrics dd { font-size: clamp(1.8rem, 4vw, 2.7rem); line-height: 1.15; margin-bottom: .35rem; letter-spacing: -.045em; }
+.dashboard-panel { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); background: var(--panel); border: 1px solid var(--line); border-radius: .8rem; }
+.dashboard-panel > section { padding: clamp(.85rem, 2.4vw, 1.6rem); }
+.dashboard-panel > section + section { border-inline-start: 1px solid var(--line); }
+.dashboard-panel h2 { margin: 0 0 .65rem; letter-spacing: -.025em; }
+.dashboard-panel a { display: inline-block; padding-block: .5rem; font-size: .9rem; font-weight: 650; }
+.dashboard-queue { margin: .25rem 0 0; }
+.dashboard-queue li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; }
+.dashboard-queue p { font-size: .9rem; }
+@media (max-width: 680px) {
+  .staff-workspace aside { padding: .65rem 1rem; }
+  .staff-workspace aside form { margin: 0 0 .55rem; }
+  .staff-workspace aside nav { gap: 0 .35rem; }
+  .staff-workspace aside nav a { margin: 0; font-size: .85rem; padding-inline: .45rem; }
+  .dashboard-panel { grid-template-columns: 1fr; }
+  .dashboard-panel > section + section { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .overview-heading .primary-action { width: 100%; }
+}
+@media (max-width: 400px) {
+  .dashboard-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

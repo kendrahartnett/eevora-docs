@@ -1,7 +1,15 @@
 import pg from "pg";
 import { hashLink } from "../../client-link";
+import { hostedPreview, previewDatabaseUrl } from "../../preview-config";
 
-const pool = new pg.Pool({ connectionString:"postgresql://eevora_link_reader@127.0.0.1:55432/eevora_synthetic",max:2 });
+let pool: pg.Pool | undefined;
+function linkPool() {
+  return pool ??= new pg.Pool({
+    connectionString: hostedPreview() ? previewDatabaseUrl(process.env.EEVORA_LINK_DATABASE_URL, "eevora_link_reader", true)
+      : "postgresql://eevora_link_reader@127.0.0.1:55432/eevora_synthetic",
+    max: 2, connectionTimeoutMillis: 8000,
+  });
+}
 const headers = {"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; form-action 'self'"};
 const escape = (s: string) => s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 const validToken = /^[A-Za-z0-9_-]{43}$/;
@@ -14,12 +22,13 @@ function page(body: string, status: number) {
 export async function GET(request: Request, {params}: {params:Promise<{token:string}>}) {
   const {token} = await params;
   const rows = validToken.test(token)
-    ? (await pool.query<{label:string;status:string}>("SELECT * FROM public.read_synthetic_checklist($1)",[hashLink(token)])).rows : [];
+    ? (await linkPool().query<{label:string;status:string}>("SELECT * FROM public.read_synthetic_checklist($1)",[hashLink(token)])).rows : [];
   const body = rows.length
     ? "<h1>Document checklist</h1><p>Synthetic workspace</p><ul>"+rows.map(r=>"<li>"+escape(r.label)+" · "+escape(r.status.replaceAll("_"," "))+"</li>").join("")+"</ul>"
     : "<h1>Checklist unavailable</h1><p>This link may be invalid, revoked, or expired.</p>";
   if (!rows.length) return page(body,404);
-  const items = (await pool.query<{id:string;label:string}>("SELECT * FROM public.synthetic_submission_items($1)",[hashLink(token)])).rows;
+  if (hostedPreview()) return page(body+"<p>This checklist is read-only.</p>",200);
+  const items = (await linkPool().query<{id:string;label:string}>("SELECT * FROM public.synthetic_submission_items($1)",[hashLink(token)])).rows;
   const notice = new URL(request.url).searchParams.get("received") === "1" ? '<p role="status">Submission received. Staff review is pending.</p>' : "";
   const form = items.length ? '<h2>Submit a synthetic document</h2><p>Use only the supplied test fixture. File contents are discarded.</p>' +
     '<p><a download="eevora-synthetic.txt" href="data:text/plain,'+encodeURIComponent(fixture)+'">Download synthetic fixture</a></p>' +
@@ -30,6 +39,7 @@ export async function GET(request: Request, {params}: {params:Promise<{token:str
 }
 
 export async function POST(request: Request, {params}: {params:Promise<{token:string}>}) {
+  if (hostedPreview()) return page("<h1>Uploads are disabled in this preview</h1>",405);
   const {token} = await params;
   const unavailable = () => page("<h1>Submission unavailable</h1><p>Return to the checklist to check the link and document status.</p>",404);
   const origin = request.headers.get("origin");
@@ -58,7 +68,7 @@ export async function POST(request: Request, {params}: {params:Promise<{token:st
       !(file instanceof File) || file.size !== fixture.length || await file.text() !== fixture) {
       return page("<h1>Choose the supplied synthetic fixture</h1><p>Other files are not accepted.</p>",400);
     }
-    const result = await pool.query<{received:boolean}>("SELECT public.record_synthetic_submission($1,$2) AS received",[hashLink(token),item]);
+    const result = await linkPool().query<{received:boolean}>("SELECT public.record_synthetic_submission($1,$2) AS received",[hashLink(token),item]);
     if (!result.rows[0]?.received) return unavailable();
   } finally { upload.releaseLock(); }
   return new Response(null,{status:303,headers:{...headers,Location:`/client/${token}?received=1`}});
