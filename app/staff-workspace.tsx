@@ -1,9 +1,8 @@
 import { sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { mfaClaim, staffAuth } from "./auth0";
-import { withStaffFirm } from "./staff-db";
+import { discoverFirmIds, withStaffFirm, withStaffIdentity } from "./staff-db";
 import { canWaiveDocuments, changeItemStatus, issueRequest, labels, nextStatuses, routineReminderEligible, type ItemStatus } from "./checklist";
-import { demoAccounts } from "./local-db";
 import { Appearance } from "./appearance";
 import { saveClient, setClientLifecycle, setReminderPause } from "./client-operations";
 import { createDraftRequest, publishTemplate } from "./request-templates";
@@ -136,11 +135,14 @@ export async function StaffWorkspace({ view = "overview", callbackFailed, select
     {callbackFailed && <p role="alert">Sign-in could not finish. Start a fresh sign-in and keep the same tab open until you return to EevoraDocs.</p>}
     {session ? <a className="primary-action" href="/auth/logout">Sign out</a> : <a className="primary-action" href="/auth/login">Sign in to EevoraDocs</a>}
   </SignInShell>;
-  const candidates = [...new Set([process.env.EEVORA_STAFF_TEST_FIRM, ...demoAccounts.map(account => account.firmId)].filter((id): id is string => !!id))];
+  const candidates = await discoverFirmIds(subject);
+  const platformAdmin = !demoSignOut && await withStaffIdentity(subject, async tx =>
+    (await tx.execute<{allowed:boolean}>(sql`SELECT public.is_platform_admin() AS allowed`)).rows[0]?.allowed);
   const available = (await Promise.all(candidates.map(id => withStaffFirm(subject, id, async tx =>
     (await tx.execute<{ id: string; name: string }>(sql`select id,name from firms where id=${id}`)).rows[0] ?? null
   )))).filter(firm => firm !== null);
-  const firm = selectedFirm ?? available[0]?.id;
+  const preferred = process.env.EEVORA_STAFF_TEST_FIRM;
+  const firm = selectedFirm ?? available.find(option => option.id === preferred)?.id ?? available[0]?.id;
   const save = createRecord.bind(null, firm ?? "");
   const data = firm && await withStaffFirm(subject, firm, async tx => ({
     governance: view === "reports" && syntheticGovernanceEnabled() &&
@@ -188,7 +190,10 @@ export async function StaffWorkspace({ view = "overview", callbackFailed, select
       (SELECT count(*)::int FROM synthetic_mail WHERE firm_id=${firm} AND state='draft') AS drafts,
       (SELECT min(due_at) FROM annual_campaigns WHERE firm_id=${firm} AND state='scheduled') AS upcoming`)).rows[0] : null,
   }));
-  if (!data) return <main><h1>Workspace access unavailable</h1><p>Your test account needs an active firm membership.</p><a href="/auth/logout">Sign out</a></main>;
+  if (!data) return <SignInShell title="Workspace access unavailable" description="Your test account needs an active firm membership.">
+    {platformAdmin && <a className="primary-action" href="/platform">Platform administration</a>}
+    <a href="/accept-owner">Accept Owner invitation</a><a href="/auth/logout">Sign out</a>
+  </SignInShell>;
   const current = ["engagements","requests","overview","review","mail","campaigns","reports"].includes(view ?? "") ? view : "clients";
   const client = typeof clientId === "string" ? data.clients.find(row => row.id === clientId) : undefined;
   const search = typeof query === "string" ? query.trim().slice(0, 120) : "";
@@ -202,7 +207,7 @@ export async function StaffWorkspace({ view = "overview", callbackFailed, select
     </form><nav aria-label="Staff workspace">
       {([["overview","Overview"],["clients", "Clients"], ["engagements", "Engagements"], ["requests", "Document requests"],["review","Verification queue"],["mail","Email queue"],["campaigns","Annual campaigns"],["reports","Reports"]] as const).map(([key, label]) =>
         <a key={key} href={workspaceUrl(key)} aria-current={current === key ? "page" : undefined}>{label}</a>)}
-    </nav></aside>
+    </nav>{platformAdmin && <nav aria-label="Platform"><a href="/platform">Platform administration</a></nav>}</aside>
     <main id="workspace-content" tabIndex={-1}>
       {view === "campaigns" ? <>
         <h1>Annual campaigns</h1><p>Synthetic scheduling only. Live email is off.</p>

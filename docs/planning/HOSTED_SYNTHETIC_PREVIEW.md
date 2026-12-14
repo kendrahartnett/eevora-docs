@@ -26,3 +26,16 @@ Verify anonymous access to staff records is blocked, the test user can complete 
 - Email Queue displayed simulation-only delivery. Reports opened without owner export controls in this Staff session. Owner operations require a separate owner session.
 - The keyboard skip link displayed visible focus and moved focus into the main content. Spoken screen-reader verification is still open.
 - The scheduled cycle runs at 16:00 UTC. Vercel Hobby only exposed the latest 30 minutes of function invocations during this check, so the day's scheduled run could not be confirmed from those logs. Check the invocation within 30 minutes of the next scheduled time.
+
+## Platform onboarding
+
+On December 14, 2026, the Just Doing the Books Owner test session created a synthetic client and 2026 engagement, issued a checklist, recorded a receipt, and accepted it. The Verification Queue showed Received and cleared after acceptance. Direct navigation to Northline and Cedar was denied. Email Queue displayed simulation-only mode with live email off.
+
+Migration `0018_owner_invitation_reissue.sql` lets a Platform Admin replace an expired or pending code for the same designated Owner. The old code immediately becomes invalid and the replacement expires in 24 hours. Accepted invitations cannot be replaced.
+
+Apply migration `0017_platform_onboarding.sql` before deploying the console. On the synthetic database, an authorized database administrator provisions the initial Platform Admin by inserting that test account's exact Auth0 User ID into `platform_admins.subject`. A firm's Owner or Admin role alone grants no console access. Platform Admin grants no firm membership.
+
+1. The Platform Admin signs in with MFA and opens `/platform`. Create the synthetic Just Doing the Books, LLC workspace using the exact Auth0 User ID of its designated Owner test account.
+2. Copy the one-time invitation code and share it in the test session with the `/accept-owner` page. The code is stored as a hash, expires in 24 hours, and is bound to the designated Auth0 identity.
+3. The Owner completes MFA and accepts the code. The new Owner membership opens the firm's Overview. Use a test identity with no other firm memberships when verifying denial on other firms.
+4. Check that a different account cannot accept the invitation, a reused code fails, and the Platform Admin cannot see the firm's client records without a separate membership. Confirm that the scheduled simulation can discover the new firm's worker membership. Live delivery remains off.

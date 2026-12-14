@@ -11,11 +11,13 @@ export function staffAuth() {
   }
   return client ??= new Auth0Client({
     enableAccessTokenEndpoint: false,
-    onCallback: async (error, _context, session) => {
+    onCallback: async (error, context, session) => {
       const destination = new URL("/", process.env.APP_BASE_URL!);
       if (error || !session) {
         console.warn("Auth0 callback did not complete", error?.code ?? "missing_session");
         destination.searchParams.set("signIn", "callback_failed");
+      } else if (context.returnTo === "/accept-owner" || context.returnTo === "/platform") {
+        destination.pathname = context.returnTo;
       }
       return NextResponse.redirect(destination);
     },

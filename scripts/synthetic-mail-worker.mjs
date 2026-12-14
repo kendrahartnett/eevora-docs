@@ -11,7 +11,11 @@ const once = process.argv.includes("--once");
 for (const signal of ["SIGINT","SIGTERM"]) process.once(signal, () => stop.abort());
 try {
   while (!stop.signal.aborted) {
-    for (const firm of ["demo-northline","demo-cedar"]) {
+    const {rows: firms} = await db.transaction(async tx => {
+      await tx.execute(sql`select set_config('eevora.user_id',${actor},true),set_config('eevora.firm_id','',true)`);
+      return tx.execute(sql`select firm_id from memberships where user_id=${actor} and active order by firm_id`);
+    });
+    for (const {firm_id: firm} of firms) {
       try {
         await db.transaction(async tx => {
           await tx.execute(sql`select set_config('eevora.firm_id',${firm},true),set_config('eevora.user_id',${actor},true)`);
