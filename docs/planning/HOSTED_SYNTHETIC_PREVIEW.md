@@ -27,6 +27,12 @@ Verify anonymous access to staff records is blocked, the test user can complete 
 - The keyboard skip link displayed visible focus and moved focus into the main content. Spoken screen-reader verification is still open.
 - The scheduled cycle runs at 16:00 UTC. Vercel Hobby only exposed the latest 30 minutes of function invocations during this check, so the day's scheduled run could not be confirmed from those logs. Check the invocation within 30 minutes of the next scheduled time.
 
+## Synthetic client portal rehearsal
+
+Staff create a synthetic client with an `example.invalid` address, add an engagement, issue a request, and share the request-scoped checklist link manually. Clients can open the external portal rehearsal from the checklist. The rehearsal accepts no credentials or files. Staff use **Record confirmed portal receipt** after confirming the simulated delivery. The item enters the Verification Queue as Received and still requires staff acceptance.
+
+An operator can set `EEVORA_SYNTHETIC_PORTAL_URL` to a vetted sandbox HTTPS entry point. Use a public entry URL without credentials, query parameters, or fragments. The checklist opens it in a new tab without passing request details or a referrer. Hosted uploads and live email remain off.
+
 ## Platform onboarding
 
 On December 14, 2026, the Just Doing the Books Owner test session created a synthetic client and 2026 engagement, issued a checklist, recorded a receipt, and accepted it. The Verification Queue showed Received and cleared after acceptance. Direct navigation to Northline and Cedar was denied. Email Queue displayed simulation-only mode with live email off.

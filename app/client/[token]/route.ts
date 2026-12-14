@@ -1,6 +1,7 @@
 import pg from "pg";
 import { hashLink } from "../../client-link";
 import { hostedPreview, previewDatabaseUrl } from "../../preview-config";
+import { syntheticPortalUrl } from "../../portal-handoff";
 
 let pool: pg.Pool | undefined;
 function linkPool() {
@@ -12,6 +13,7 @@ function linkPool() {
 }
 const headers = {"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; form-action 'self'"};
 const escape = (s: string) => s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+const escapeAttribute = (s: string) => escape(s).replaceAll('"',"&quot;");
 const validToken = /^[A-Za-z0-9_-]{43}$/;
 const fixture = "EEVORADOCS SYNTHETIC DOCUMENT\n";
 
@@ -27,7 +29,13 @@ export async function GET(request: Request, {params}: {params:Promise<{token:str
     ? "<h1>Document checklist</h1><p>Synthetic workspace</p><ul>"+rows.map(r=>"<li>"+escape(r.label)+" · "+escape(r.status.replaceAll("_"," "))+"</li>").join("")+"</ul>"
     : "<h1>Checklist unavailable</h1><p>This link may be invalid, revoked, or expired.</p>";
   if (!rows.length) return page(body,404);
-  if (hostedPreview()) return page(body+"<p>This checklist is read-only.</p>",200);
+  const portal = syntheticPortalUrl(process.env.EEVORA_SYNTHETIC_PORTAL_URL);
+  const handoff = portal || hostedPreview() || process.env.NODE_ENV === "development"
+    ? '<section><h2>Where to submit documents</h2><p>Train with synthetic documents only. Your checklist status changes after staff records a receipt.</p>' +
+      '<a target="_blank" rel="noopener noreferrer" href="' + escapeAttribute(portal ?? "/synthetic-portal") + '">' +
+      (portal ? "Open synthetic document portal" : "Rehearse external portal handoff") + ' (opens in a new tab)</a></section>'
+    : "";
+  if (hostedPreview()) return page(body+"<p>This checklist is read-only.</p>"+handoff,200);
   const items = (await linkPool().query<{id:string;label:string}>("SELECT * FROM public.synthetic_submission_items($1)",[hashLink(token)])).rows;
   const notice = new URL(request.url).searchParams.get("received") === "1" ? '<p role="status">Submission received. Staff review is pending.</p>' : "";
   const form = items.length ? '<h2>Submit a synthetic document</h2><p>Use only the supplied test fixture. File contents are discarded.</p>' +
@@ -35,7 +43,7 @@ export async function GET(request: Request, {params}: {params:Promise<{token:str
     '<form method="post" enctype="multipart/form-data"><p><label>Requested document <select name="item" required>'+
     items.map(item=>'<option value="'+item.id+'">'+escape(item.label)+'</option>').join("")+
     '</select></label></p><p><label>Synthetic file <input type="file" name="file" accept=".txt" required></label></p><button>Submit synthetic file</button></form>' : "";
-  return page(body+notice+form,200);
+  return page(body+handoff+notice+form,200);
 }
 
 export async function POST(request: Request, {params}: {params:Promise<{token:string}>}) {

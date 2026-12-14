@@ -83,6 +83,14 @@ try {
       assert.equal(response.headers()["referrer-policy"], "no-referrer");
       await checklist.getByRole("heading", { name: "Document checklist" }).waitFor();
       await checklist.getByText("Synthetic W-2 · requested", { exact: true }).waitFor();
+      const portalLink = checklist.getByRole("link", { name: /Rehearse external portal handoff/ });
+      assert.equal(await portalLink.getAttribute("href"), "/synthetic-portal");
+      assert.equal(await portalLink.getAttribute("rel"), "noopener noreferrer");
+      const portal = await guest.newPage();
+      assert.equal((await portal.goto(origin + "/synthetic-portal")).status(), 200);
+      await portal.getByRole("heading", { name: "External portal rehearsal" }).waitFor();
+      assert.equal(await portal.locator("form, input").count(), 0);
+      await portal.close();
       assert.ok(await checklist.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Guest checklist reflow");
       assert.equal((await new AxeBuilder({ page: checklist }).analyze()).violations.length, 0);
       const itemSelect = checklist.getByLabel("Requested document");
@@ -127,6 +135,10 @@ try {
     await request.getByRole("listitem").filter({ hasText: /^Synthetic W-2\s+· Accepted/ }).waitFor();
     await page.goto(route("review"));
     assert.equal(await page.getByRole("link", { name: `Synthetic W-2 · ${client} · 2026` }).count(), 0);
+    await page.goto(route("requests"));
+    await request.getByRole("listitem").filter({ hasText: /^Synthetic worksheet/ })
+      .getByRole("button", { name: "Record confirmed portal receipt" }).click();
+    await request.getByRole("listitem").filter({ hasText: /^Synthetic worksheet\s+· Received/ }).waitFor();
     for (const view of ["clients", "engagements", "requests", "review", "overview", "mail", "campaigns", "reports"]) {
       await page.goto(route(view));
       await page.waitForFunction(() => !!document.documentElement.dataset.appearance);

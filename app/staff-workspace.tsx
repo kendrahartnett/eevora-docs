@@ -339,6 +339,7 @@ export async function StaffWorkspace({ view = "overview", callbackFailed, select
           <h2>{r.display_name} · {r.tax_year}</h2><p>{r.status} · Email off</p>
           {r.status==="issued" && <>
             <CampaignLinkForm issue={issueClientLink.bind(null,firm!,r.id)} />
+            <p>Share the checklist link with the synthetic client. Use the external portal for file transfer, then record receipt here after confirming delivery.</p>
             <form action={save}><input type="hidden" name="kind" value="revoke-links" /><input type="hidden" name="request" value={r.id} /><button>Revoke checklist links</button></form>
           </>}
           <p>{r.client_paused ? "Client reminders paused" : r.reminders_paused ? "Request reminders paused" : "Reminders unpaused"}</p>
@@ -364,6 +365,12 @@ export async function StaffWorkspace({ view = "overview", callbackFailed, select
               {status !== "accepted" && <label>{status === "received" ? "Receipt method" : status === "waived" ? "Waiver reason" : "Reason"}<input name="reason" required maxLength={240} /></label>}
               <button>{status === "accepted" ? "Accept document" : status === "received" ? "Record receipt" : status === "waived" ? "Waive document" : status === "missing" ? "Reopen requirement" : "Require replacement"}</button>
             </form>)}
+            {r.status === "issued" && nextStatuses[item.status].includes("received") && <form action={save}>
+              <input type="hidden" name="kind" value="status" /><input type="hidden" name="item" value={item.id} />
+              <input type="hidden" name="version" value={item.version} /><input type="hidden" name="status" value="received" />
+              <input type="hidden" name="reason" value="External portal" />
+              <button>Record confirmed portal receipt</button>
+            </form>}
           </li>)}</ul>
 
         </section>)}
