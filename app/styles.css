@@ -100,6 +100,12 @@ li { padding: .7rem 0; border-top: 1px solid var(--line); }
 .sign-in-card p { color: #cbbcd9; max-width: 32ch; margin: .85rem auto 0; }
 .sign-in-actions { margin-top: 1.65rem; display: grid; gap: 1rem; }
 .sign-in-actions form { display: grid; gap: .65rem; }
+.platform-workspace { display: block; }
+.platform-workspace main { max-width: 56rem; margin-inline: auto; }
+.onboarding-form { display: grid; gap: .85rem; margin-block: 1.5rem; }
+.onboarding-form label { display: grid; gap: .3rem; text-align: start; }
+.onboarding-form input { width: 100%; font: inherit; padding: .65rem; border-radius: .5rem; }
+.sign-in-actions > a:not(.primary-action) { color: #e2c3ff; }
 .sign-in-actions button { min-height: 44px; }
 .primary-action {
   display: inline-flex;
