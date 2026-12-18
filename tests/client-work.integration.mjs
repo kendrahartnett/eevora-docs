@@ -111,6 +111,27 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     assert.ok(checklist.length > 0);
     assert.deepEqual([...new Set(checklist.map(row => row.firm_id))], [firm]);
     assert.deepEqual([...new Set(checklist.map(row => row.client_id))], [ids[0][0]]);
+    await db.query("RESET ROLE");
+    await db.query("INSERT INTO synthetic_client_portal_access(firm_id,client_id,subject) VALUES ($1,$2,$3)",
+      [firm, ids[0][0], "auth0|synthetic-client-a"]);
+    await db.query("INSERT INTO synthetic_client_portal_access(firm_id,client_id,subject) VALUES ($1,$2,$3)",
+      [firms[1][0], ids[1][0], "auth0|synthetic-client-b"]);
+    const sameFirmClient = (await db.query(
+      "INSERT INTO clients(firm_id,display_name,relationship,contact_email) VALUES ($1,'Synthetic same-firm client','current','same-firm@example.invalid') RETURNING id",
+      [firm])).rows[0].id;
+    await db.query("INSERT INTO synthetic_client_portal_access(firm_id,client_id,subject) VALUES ($1,$2,$3)",
+      [firm, sameFirmClient, "auth0|synthetic-client-c"]);
+    await db.query("SET LOCAL ROLE eevora_link_reader");
+    const readAuthenticated = (subject) => db.query(
+      "SELECT * FROM read_authenticated_synthetic_checklist($1,$2)", [hashLink(token), subject]);
+    assert.deepEqual((await readAuthenticated("auth0|synthetic-client-a")).rows, checklist);
+    assert.equal((await readAuthenticated("auth0|synthetic-client-b")).rowCount, 0);
+    assert.equal((await readAuthenticated("auth0|synthetic-client-c")).rowCount, 0);
+    assert.equal((await readAuthenticated(null)).rowCount, 0);
+    await db.query("RESET ROLE");
+    await db.query("UPDATE synthetic_client_portal_access SET revoked_at=now() WHERE firm_id=$1 AND client_id=$2", [firm, ids[0][0]]);
+    await db.query("SET LOCAL ROLE eevora_link_reader");
+    assert.equal((await readAuthenticated("auth0|synthetic-client-a")).rowCount, 0);
     assert.equal((await db.query("SELECT * FROM read_synthetic_checklist($1)",[hashLink("unrelated")])).rowCount,0);
     await db.query("SET LOCAL ROLE eevora_demo");
     await db.query("UPDATE synthetic_client_links SET revoked=true WHERE token_hash=$1",[hashLink(token)]);

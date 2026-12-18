@@ -2,6 +2,7 @@ import pg from "pg";
 import { hashLink } from "../../client-link";
 import { hostedPreview, previewDatabaseUrl } from "../../preview-config";
 import { syntheticPortalUrl } from "../../portal-handoff";
+import { mfaClaim, staffAuth } from "../../auth0";
 
 let pool: pg.Pool | undefined;
 function linkPool() {
@@ -23,8 +24,22 @@ function page(body: string, status: number) {
 
 export async function GET(request: Request, {params}: {params:Promise<{token:string}>}) {
   const {token} = await params;
-  const rows = validToken.test(token)
-    ? (await linkPool().query<{label:string;status:string;firm_id:string;client_id:string}>("SELECT * FROM public.read_synthetic_checklist_with_client_scope($1)",[hashLink(token)])).rows : [];
+  const hosted = hostedPreview();
+  let subject: string | null = null;
+  if (hosted && validToken.test(token)) {
+    const session = await staffAuth()?.getSession();
+    if (!session) {
+      const returnTo = encodeURIComponent(`/client/${token}`);
+      return page(`<h1>Sign in to your checklist</h1><p>Use your synthetic client account.</p><a href="/auth/login?returnTo=${returnTo}">Sign in to EevoraDocs</a>`, 401);
+    }
+    if (session.user[mfaClaim] === true && typeof session.user.sub === "string") subject = session.user.sub;
+  }
+  type ChecklistRow = { label: string; status: string; firm_id: string; client_id: string };
+  const rows = !validToken.test(token) ? [] : hosted
+    ? subject
+      ? (await linkPool().query<ChecklistRow>("SELECT * FROM public.read_authenticated_synthetic_checklist($1,$2)", [hashLink(token), subject])).rows
+      : []
+    : (await linkPool().query<ChecklistRow>("SELECT * FROM public.read_synthetic_checklist_with_client_scope($1)", [hashLink(token)])).rows;
   const body = rows.length
     ? "<h1>Document checklist</h1><p>Synthetic workspace</p><ul>"+rows.map(r=>"<li>"+escape(r.label)+" · "+escape(r.status.replaceAll("_"," "))+"</li>").join("")+"</ul>"
     : "<h1>Checklist unavailable</h1><p>This link may be invalid, revoked, or expired.</p>";
@@ -41,7 +56,7 @@ export async function GET(request: Request, {params}: {params:Promise<{token:str
       '<a target="_blank" rel="noopener noreferrer" href="' + escapeAttribute(portal ?? "/synthetic-portal") + '">' +
       (portal ? "Open synthetic document portal" : "Rehearse external portal handoff") + ' (opens in a new tab)</a></section>'
     : "";
-  if (hostedPreview()) return page(body+"<p>This checklist is read-only.</p>"+handoff,200);
+  if (hosted) return page(body+"<p>This checklist is read-only.</p>"+handoff+'<p><a href="/auth/logout">Sign out</a></p>',200);
   const items = (await linkPool().query<{id:string;label:string}>("SELECT * FROM public.synthetic_submission_items($1)",[hashLink(token)])).rows;
   const notice = new URL(request.url).searchParams.get("received") === "1" ? '<p role="status">Submission received. Staff review is pending.</p>' : "";
   const form = items.length ? '<h2>Submit a synthetic document</h2><p>Use only the supplied test fixture. File contents are discarded.</p>' +
