@@ -24,12 +24,14 @@ function page(body: string, status: number) {
 export async function GET(request: Request, {params}: {params:Promise<{token:string}>}) {
   const {token} = await params;
   const rows = validToken.test(token)
-    ? (await linkPool().query<{label:string;status:string}>("SELECT * FROM public.read_synthetic_checklist($1)",[hashLink(token)])).rows : [];
+    ? (await linkPool().query<{label:string;status:string;firm_id:string}>("SELECT * FROM public.read_synthetic_checklist_with_scope($1)",[hashLink(token)])).rows : [];
   const body = rows.length
     ? "<h1>Document checklist</h1><p>Synthetic workspace</p><ul>"+rows.map(r=>"<li>"+escape(r.label)+" · "+escape(r.status.replaceAll("_"," "))+"</li>").join("")+"</ul>"
     : "<h1>Checklist unavailable</h1><p>This link may be invalid, revoked, or expired.</p>";
   if (!rows.length) return page(body,404);
-  const portal = syntheticPortalUrl(process.env.EEVORA_SYNTHETIC_PORTAL_URL);
+  const portal = hostedPreview()
+    ? syntheticPortalUrl(process.env.EEVORA_SYNTHETIC_PORTAL_URL, rows[0].firm_id, process.env.EEVORA_SYNTHETIC_PORTAL_FIRM_ID)
+    : null;
   const handoff = portal || hostedPreview() || process.env.NODE_ENV === "development"
     ? '<section><h2>Where to submit documents</h2><p>Train with synthetic documents only. Your checklist status changes after staff records a receipt.</p>' +
       '<a target="_blank" rel="noopener noreferrer" href="' + escapeAttribute(portal ?? "/synthetic-portal") + '">' +
