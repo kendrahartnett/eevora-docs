@@ -33,6 +33,8 @@ Staff create a synthetic client with an `example.invalid` address, add an engage
 
 Set `EEVORA_SYNTHETIC_PORTAL_URL` in Vercel to the vetted upload-only sandbox URL and `EEVORA_SYNTHETIC_PORTAL_FIRM_ID` to the exact target firm ID. Keep the upload URL out of Git. The server resolves the firm from the validated checklist token. Other firms and missing configuration fall back to the rehearsal page. Use HTTPS without credentials, query parameters, or fragments. Links open without request details or a referrer. Hosted EevoraDocs uploads and live email remain off.
 
+For dedicated synthetic client destinations, apply migration `0020_client_scoped_portal.sql` and set the sensitive Vercel variable `EEVORA_SYNTHETIC_PORTAL_CLIENT_DESTINATIONS` to a JSON object keyed by exact client record IDs in the configured firm. Use a distinct upload request for each client. The server takes both IDs from the validated checklist token. Unmapped clients, invalid mappings and duplicate destinations fall back to the rehearsal page. The mapping takes precedence over the legacy single-client and firm-wide synthetic settings. Dropbox request URLs are bearer links. Checklist scoping controls which URL EevoraDocs reveals. Provider-enforced client identity and revocation are separate release requirements.
+
 ### Phase 6 hosted staff pilot on December 18, 2026
 
 - Vercel's public app alias served GitHub `main` at merge commit `de2b860` when the pilot ran.
