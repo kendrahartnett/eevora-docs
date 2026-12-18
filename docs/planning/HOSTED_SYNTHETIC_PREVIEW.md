@@ -33,6 +33,28 @@ Staff create a synthetic client with an `example.invalid` address, add an engage
 
 Set `EEVORA_SYNTHETIC_PORTAL_URL` in Vercel to the vetted upload-only sandbox URL and `EEVORA_SYNTHETIC_PORTAL_FIRM_ID` to the exact target firm ID. Keep the upload URL out of Git. The server resolves the firm from the validated checklist token. Other firms and missing configuration fall back to the rehearsal page. Use HTTPS without credentials, query parameters, or fragments. Links open without request details or a referrer. Hosted EevoraDocs uploads and live email remain off.
 
+### Phase 6 hosted staff pilot on December 18, 2026
+
+- Vercel's public app alias served GitHub `main` at merge commit `de2b860` when the pilot ran.
+- The Just Doing the Books, LLC Owner test session used the existing Synthetic Pilot Client and 2026 engagement. Staff issued a fresh request with the item **Synthetic staff pilot acceptance** and opened its read-only checklist.
+- The checklist pointed to the firm's upload-only Dropbox File Request. Dropbox confirmed an upload of one synthetic text fixture. Staff recorded delivery using **Record confirmed portal receipt**, and the item appeared as **Received** in the Verification queue.
+- Staff used **Accept document**. The staff and client checklists both showed **Accepted**, and the item cleared the Verification queue. Receipt and acceptance are staff actions. File bytes stay in Dropbox. EevoraDocs live email stayed off.
+- In a separate hosted isolation check, a short-lived Northline Accounting checklist linked to the built-in rehearsal page and exposed no Dropbox URL. The rehearsal page returned HTTP 200. The temporary Northline link was revoked.
+- On merged `main`, all seven unit tests and all five PostgreSQL integration tests passed, along with TypeScript and the production build. The hosted app showed sign-in to anonymous visitors and returned HTTP 404 for an invalid checklist and an unauthenticated worker call.
+
+### Phase 6 closeout and real-client readiness
+
+The hosted synthetic workflow passed through acceptance. The [Codex build plan](../../EEVORADOCS_CODEX_BUILD_PLAN.md) defines a controlled-pilot release gate in Phase 5. For the Phase 6 portal follow-up, use the checks below to close the synthetic rehearsal and track approval for a separate real-client pilot.
+
+| Gate | Remaining work |
+| --- | --- |
+| Synthetic pilot closeout | Have a representative firm staff member and client tester independently run the checklist, upload, receipt and acceptance flow. Capture time, manual steps, accessibility friction and recovery from an expired link or unmatched upload. Have the product owner sign off on the results and staff runbook. |
+| Portal and client identity | Product and security owners approve the production portal and client authentication for tax documents. Verify client-specific destinations, cross-client access denial, access revocation, file handling and upload-to-request matching. The firm-wide Dropbox File Request was used for synthetic testing. |
+| Production data and access | Define a separate production environment and rollout. Verify privacy safeguards, minimum data collection, field encryption where required by the threat model, staff MFA and least privilege, audit and monitoring, retention and deletion, export scope, backup restoration, incident response and firm suspension. |
+| Real-client release | Obtain qualified security and legal review of the data path, providers and pilot agreements. Get product-owner approval for a limited rollout. Keep live email disabled unless separately approved after consent, suppression and delivery controls are verified. |
+
+See the [security threat model](../architecture/SECURITY_THREAT_MODEL.md), [open decisions](OPEN_DECISIONS.md), and [release verification record](PHASE_5_VERIFICATION.md) for the underlying gates. The current hosted preview remains synthetic-only.
+
 ## Platform onboarding
 
 On December 14, 2026, the Just Doing the Books Owner test session created a synthetic client and 2026 engagement, issued a checklist, recorded a receipt, and accepted it. The Verification Queue showed Received and cleared after acceptance. Direct navigation to Northline and Cedar was denied. Email Queue displayed simulation-only mode with live email off.
