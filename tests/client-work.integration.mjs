@@ -128,10 +128,24 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     assert.equal((await readAuthenticated("auth0|synthetic-client-b")).rowCount, 0);
     assert.equal((await readAuthenticated("auth0|synthetic-client-c")).rowCount, 0);
     assert.equal((await readAuthenticated(null)).rowCount, 0);
+    const uploadItems = (await db.query("SELECT * FROM authenticated_synthetic_submission_items($1,$2)",
+      [hashLink(token), "auth0|synthetic-client-a"])).rows;
+    assert.ok(uploadItems.length > 0);
+    const upload = async (subject) => (await db.query(
+      "SELECT record_authenticated_synthetic_submission($1,$2,$3) AS received",
+      [hashLink(token), uploadItems[0].id, subject])).rows[0].received;
+    assert.equal(await upload(null), false);
+    assert.equal(await upload("auth0|synthetic-client-b"), false);
+    assert.equal(await upload("auth0|synthetic-client-c"), false);
+    await db.query("SAVEPOINT synthetic_upload_test");
+    assert.equal(await upload("auth0|synthetic-client-a"), true);
+    assert.equal(await upload("auth0|synthetic-client-a"), false);
+    await db.query("ROLLBACK TO SAVEPOINT synthetic_upload_test");
     await db.query("RESET ROLE");
     await db.query("UPDATE synthetic_client_portal_access SET revoked_at=now() WHERE firm_id=$1 AND client_id=$2", [firm, ids[0][0]]);
     await db.query("SET LOCAL ROLE eevora_link_reader");
     assert.equal((await readAuthenticated("auth0|synthetic-client-a")).rowCount, 0);
+    assert.equal(await upload("auth0|synthetic-client-a"), false);
     assert.equal((await db.query("SELECT * FROM read_synthetic_checklist($1)",[hashLink("unrelated")])).rowCount,0);
     await db.query("SET LOCAL ROLE eevora_demo");
     await db.query("UPDATE synthetic_client_links SET revoked=true WHERE token_hash=$1",[hashLink(token)]);

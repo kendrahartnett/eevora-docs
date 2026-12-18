@@ -68,6 +68,18 @@ Hosted verification on December 18, 2026 used two synthetic clients in Just Doin
 - Revoking Client A's grant took effect on reload while its MFA session was still active. The app displayed **Checklist unavailable** and omitted the upload link. Afterward, Client B completed MFA and still saw only its own upload destination.
 - Eight unit tests, five PostgreSQL integration tests, typecheck, and build passed. EevoraDocs live email stayed off.
 
+### Revocable synthetic uploads
+
+Apply migration `0022_revocable_synthetic_upload.sql` before enabling `EEVORA_SYNTHETIC_PORTAL_UPLOADS=1` on the hosted synthetic preview. In this mode the checklist provides an in-app fixture upload instead of an external Dropbox link. It accepts the supplied synthetic file only, discards the bytes, and records a receipt for staff review. Each submission checks the MFA session and locks the matching active client grant before recording receipt. A form opened before revocation cannot submit after revocation commits.
+
+The earlier Dropbox requests have their own access controls. Close previously distributed Dropbox File Requests at the provider before treating their URLs as revoked. Real-file storage, scanning, retention, and production approval are separate from this synthetic fixture path.
+
+Hosted verification on December 18, 2026 used two synthetic clients in Just Doing the Books, LLC.
+
+- Client A completed MFA and opened the upload form. After the grant was revoked, submitting the valid fixture from that same form returned **Submission unavailable**. The checklist item remained **Requested**, with zero portal receipts.
+- Client B completed MFA and uploaded the same fixture after Client A's revocation. The portal confirmed receipt, PostgreSQL recorded one portal receipt, and the staff Verification queue showed the item as **Received**, awaiting review.
+- Eight unit tests, five PostgreSQL integration tests, and the production build passed. EevoraDocs live email stayed off.
+
 ## Platform onboarding
 
 On December 14, 2026, the Just Doing the Books Owner test session created a synthetic client and 2026 engagement, issued a checklist, recorded a receipt, and accepted it. The Verification Queue showed Received and cleared after acceptance. Direct navigation to Northline and Cedar was denied. Email Queue displayed simulation-only mode with live email off.
