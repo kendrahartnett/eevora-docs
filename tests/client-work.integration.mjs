@@ -107,9 +107,10 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     assert.ok(token);
     assert.equal(await createSyntheticLink(tx,firm,ids[1][2]),null);
     await db.query("SET LOCAL ROLE eevora_link_reader");
-    const checklist = (await db.query("SELECT * FROM read_synthetic_checklist_with_scope($1)",[hashLink(token)])).rows;
+    const checklist = (await db.query("SELECT * FROM read_synthetic_checklist_with_client_scope($1)",[hashLink(token)])).rows;
     assert.ok(checklist.length > 0);
     assert.deepEqual([...new Set(checklist.map(row => row.firm_id))], [firm]);
+    assert.deepEqual([...new Set(checklist.map(row => row.client_id))], [ids[0][0]]);
     assert.equal((await db.query("SELECT * FROM read_synthetic_checklist($1)",[hashLink("unrelated")])).rowCount,0);
     await db.query("SET LOCAL ROLE eevora_demo");
     await db.query("UPDATE synthetic_client_links SET revoked=true WHERE token_hash=$1",[hashLink(token)]);
