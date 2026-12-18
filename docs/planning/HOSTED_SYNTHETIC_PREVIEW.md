@@ -31,7 +31,7 @@ Verify anonymous access to staff records is blocked, the test user can complete 
 
 Staff create a synthetic client with an `example.invalid` address, add an engagement, issue a request, and share the request-scoped checklist link manually. Clients can open the external portal rehearsal from the checklist. The rehearsal accepts no credentials or files. Staff use **Record confirmed portal receipt** after confirming the simulated delivery. The item enters the Verification Queue as Received and still requires staff acceptance.
 
-An operator can set `EEVORA_SYNTHETIC_PORTAL_URL` to a vetted sandbox HTTPS entry point. Use a public entry URL without credentials, query parameters, or fragments. The checklist opens it in a new tab without passing request details or a referrer. Hosted uploads and live email remain off.
+Set `EEVORA_SYNTHETIC_PORTAL_URL` in Vercel to the vetted upload-only sandbox URL and `EEVORA_SYNTHETIC_PORTAL_FIRM_ID` to the exact target firm ID. Keep the upload URL out of Git. The server resolves the firm from the validated checklist token. Other firms and missing configuration fall back to the rehearsal page. Use HTTPS without credentials, query parameters, or fragments. Links open without request details or a referrer. Hosted EevoraDocs uploads and live email remain off.
 
 ## Platform onboarding
 
