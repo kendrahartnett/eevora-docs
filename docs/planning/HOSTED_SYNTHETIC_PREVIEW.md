@@ -57,6 +57,17 @@ The hosted synthetic workflow passed through acceptance. The [Codex build plan](
 
 See the [security threat model](../architecture/SECURITY_THREAT_MODEL.md), [open decisions](OPEN_DECISIONS.md), and [release verification record](PHASE_5_VERIFICATION.md) for the underlying gates. The current hosted preview remains synthetic-only.
 
+### Synthetic client sign-in and access
+
+Before deploying client sign-in, apply `0021_synthetic_client_portal_access.sql` and have an authorized database operator bind each approved test Auth0 subject to its exact synthetic firm and client record in `synthetic_client_portal_access`. Use separate synthetic identities for clients and staff. Client grants do not create staff memberships. The application requires MFA and an active grant on each hosted checklist read. Set the grant's `revoked_at` to revoke all EevoraDocs checklist access for that identity, including existing sessions. Existing checklist expiry and per-request revocation also apply. Verify both synthetic identities, swapped checklist links, and access after grant revocation before deploying to the shared preview. A Dropbox File Request URL that has already been copied must be closed at Dropbox to revoke direct use of that URL.
+
+Hosted verification on December 18, 2026 used two synthetic clients in Just Doing the Books, LLC.
+
+- A signed-out checklist request returned HTTP 401 with a sign-in prompt and no Dropbox URL. Both clients completed Auth0 MFA and returned to their read-only checklists.
+- The hosted database returned each client's own checklist and zero rows for both swapped identity checks. In the browser, Client A's checklist displayed only its assigned upload destination.
+- Revoking Client A's grant took effect on reload while its MFA session was still active. The app displayed **Checklist unavailable** and omitted the upload link. Afterward, Client B completed MFA and still saw only its own upload destination.
+- Eight unit tests, five PostgreSQL integration tests, typecheck, and build passed. EevoraDocs live email stayed off.
+
 ## Platform onboarding
 
 On December 14, 2026, the Just Doing the Books Owner test session created a synthetic client and 2026 engagement, issued a checklist, recorded a receipt, and accepted it. The Verification Queue showed Received and cleared after acceptance. Direct navigation to Northline and Cedar was denied. Email Queue displayed simulation-only mode with live email off.

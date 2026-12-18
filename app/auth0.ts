@@ -13,11 +13,13 @@ export function staffAuth() {
     enableAccessTokenEndpoint: false,
     onCallback: async (error, context, session) => {
       const destination = new URL("/", process.env.APP_BASE_URL!);
+      const returnTo = context.returnTo ?? "";
       if (error || !session) {
         console.warn("Auth0 callback did not complete", error?.code ?? "missing_session");
         destination.searchParams.set("signIn", "callback_failed");
-      } else if (context.returnTo === "/accept-owner" || context.returnTo === "/platform") {
-        destination.pathname = context.returnTo;
+      } else if (returnTo === "/accept-owner" || returnTo === "/platform" ||
+        /^\/client\/[A-Za-z0-9_-]{43}$/.test(returnTo)) {
+        destination.pathname = returnTo;
       }
       return NextResponse.redirect(destination);
     },
