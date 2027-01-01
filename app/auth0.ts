@@ -9,10 +9,13 @@ export function staffAuth() {
   for (const key of ["AUTH0_DOMAIN", "AUTH0_CLIENT_ID", "AUTH0_CLIENT_SECRET", "AUTH0_SECRET", "APP_BASE_URL"]) {
     if (!process.env[key]) throw new Error(`Missing Auth0 configuration: ${key}`);
   }
+  const primaryOrigin = process.env.APP_BASE_URL!;
+  const testOrigin = process.env.EEVORA_AUTH_TEST_ORIGIN;
   return client ??= new Auth0Client({
+    appBaseUrl: testOrigin ? [primaryOrigin, testOrigin] : primaryOrigin,
     enableAccessTokenEndpoint: false,
     onCallback: async (error, context, session) => {
-      const destination = new URL("/", process.env.APP_BASE_URL!);
+      const destination = new URL("/", context.appBaseUrl ?? primaryOrigin);
       const returnTo = context.returnTo ?? "";
       if (error || !session) {
         console.warn("Auth0 callback did not complete", error?.code ?? "missing_session");

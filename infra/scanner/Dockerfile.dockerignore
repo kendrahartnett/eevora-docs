@@ -1,0 +1,11 @@
+**
+!app/
+!app/document-quarantine.ts
+!scripts/
+!scripts/synthetic-scanner.mjs
+!infra/
+!infra/scanner/
+!infra/scanner/Dockerfile
+!infra/scanner/start.sh
+!infra/scanner/clamd.conf
+!infra/scanner/freshclam.conf
