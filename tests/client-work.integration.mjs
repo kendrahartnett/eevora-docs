@@ -131,6 +131,13 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     const uploadItems = (await db.query("SELECT * FROM authenticated_synthetic_submission_items($1,$2)",
       [hashLink(token), "auth0|synthetic-client-a"])).rows;
     assert.ok(uploadItems.length > 0);
+    const stage = async (subject) => (await db.query(
+      "SELECT stage_private_synthetic_document($1,$2,$3,$4) AS staged",
+      [hashLink(token), uploadItems[0].id, subject, Buffer.from("EEVORADOCS SYNTHETIC DOCUMENT\n")])).rows[0].staged;
+    assert.equal(await stage("auth0|synthetic-client-c"), false);
+    await db.query("SAVEPOINT synthetic_quarantine_test");
+    assert.equal(await stage("auth0|synthetic-client-a"), true);
+    await db.query("ROLLBACK TO SAVEPOINT synthetic_quarantine_test");
     const upload = async (subject) => (await db.query(
       "SELECT record_authenticated_synthetic_submission($1,$2,$3) AS received",
       [hashLink(token), uploadItems[0].id, subject])).rows[0].received;
@@ -140,6 +147,7 @@ test("client work RLS isolates reads and writes on a reused physical connection"
     await db.query("SAVEPOINT synthetic_upload_test");
     assert.equal(await upload("auth0|synthetic-client-a"), true);
     assert.equal(await upload("auth0|synthetic-client-a"), false);
+    assert.equal(await stage("auth0|synthetic-client-a"), false);
     await db.query("ROLLBACK TO SAVEPOINT synthetic_upload_test");
     await db.query("RESET ROLE");
     await db.query("UPDATE synthetic_client_portal_access SET revoked_at=now() WHERE firm_id=$1 AND client_id=$2", [firm, ids[0][0]]);

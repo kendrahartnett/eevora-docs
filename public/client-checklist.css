@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; font: 100%/1.6 system-ui,sans-serif; background: light-dark(#f5f1fc,#100d1b); color: light-dark(#211934,#f6efff); }
+body { margin: 0; padding: clamp(1rem,5vw,4rem); }
+main { max-width: 42rem; margin: auto; padding: clamp(1rem,4vw,2.5rem); background: light-dark(#fff,#1b1529); border: 1px solid light-dark(#dfd4ee,#514364); border-radius: 1.25rem; overflow-wrap: anywhere; }
+.brand,a { color: light-dark(#512287,#dfc3ff); }
+.brand { font-weight: 750; }
+h1,h2 { line-height: 1.2; }
+label { display: grid; gap: .4rem; font-weight: 600; }
+select,input,button { max-width: 100%; min-height: 44px; font: inherit; }
+button { background: #6230a8; color: white; border: 0; border-radius: .6rem; padding: .6rem 1rem; font-weight: 700; }
+:focus-visible { outline: 3px solid light-dark(#632caa,#d1a6ff); outline-offset: 3px; }
+[role=status] { border-inline-start: .25rem solid; padding: .75rem 1rem; background: light-dark(#f0e7fc,#2d2041); }
